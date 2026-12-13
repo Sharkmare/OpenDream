@@ -5,6 +5,26 @@
 "P" = (
 /turf/border,
 /area)
+"e" = (
+/obj/map_edit{
+	flavor = 2;
+	name = "edited"
+	},
+/turf,
+/area)
+"f" = (
+/obj/map_edit{
+	flavor = 2;
+	name = "edited"
+	},
+/turf,
+/area)
+"g" = (
+/obj/map_edit/listed{
+	contents_list = list(1,2)
+	},
+/turf,
+/area)
 
 (1,1,1) = {"
 P
@@ -15,15 +35,15 @@ P
 "}
 (2,1,1) = {"
 P
-a
-a
-a
+e
+f
+g
 P
 "}
 (3,1,1) = {"
 P
-a
-a
+e
+g
 a
 P
 "}

@@ -1,5 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Text;
+using System.Text.Json;
 using DMCompiler.Json;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
@@ -33,6 +35,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
 
     private readonly List<Level> _levels = new();
     private readonly Dictionary<MapObjectJson, DreamObjectArea> _areas = new();
+    private readonly Dictionary<string, DreamObjectDefinition> _editedDefinitions = new();
 
     // Set in Initialize
     private MapObjectJson _defaultArea = default!;
@@ -438,6 +441,10 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     private DreamObjectDefinition CreateMapObjectDefinition(MapObjectJson mapObject) {
         DreamObjectDefinition definition = _objectTree.GetObjectDefinition(mapObject.Type);
         if (mapObject.VarOverrides?.Count > 0) {
+            var editsKey = GetSharableEditsKey(mapObject);
+            if (editsKey != null && _editedDefinitions.TryGetValue(editsKey, out var sharedDefinition))
+                return sharedDefinition;
+
             definition = new DreamObjectDefinition(definition);
 
             foreach (KeyValuePair<string, object> varOverride in mapObject.VarOverrides) {
@@ -448,9 +455,33 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                     overrideValue.IncRef();
                 }
             }
+
+            if (editsKey != null)
+                _editedDefinitions[editsKey] = definition;
         }
 
         return definition;
+    }
+
+    /// <summary>Identifies a map object by its type and edits, or returns null when an edit is a list each object must own</summary>
+    private static string? GetSharableEditsKey(MapObjectJson mapObject) {
+        var key = new StringBuilder().Append(mapObject.Type);
+
+        foreach (var (name, value) in mapObject.VarOverrides!) {
+            key.Append('\0').Append(name).Append('\0');
+            if (value is not JsonElement element) {
+                key.Append("null");
+                continue;
+            }
+
+            if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty("type", out var typeProperty)
+                && (JsonVariableType)typeProperty.GetByte() is JsonVariableType.List or JsonVariableType.AList)
+                return null;
+
+            key.Append(element.GetRawText());
+        }
+
+        return key.ToString();
     }
 
     public EntityUid GetZLevelEntity(int z) {
