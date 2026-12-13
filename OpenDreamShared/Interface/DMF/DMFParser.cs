@@ -49,7 +49,10 @@ public sealed class DMFParser(DMFLexer lexer, ISerializationManager serializatio
         while (parsing) {
             WindowDescriptor? windowDescriptor = Window();
             if (windowDescriptor != null) {
-                windowDescriptors.Add(windowDescriptor);
+                // Dream Seeker keeps the first window with an id and ignores any later one with the same id
+                if (!windowDescriptors.Exists(window => window.Id.Value == windowDescriptor.Id.Value))
+                    windowDescriptors.Add(windowDescriptor);
+
                 Newline();
             }
 

@@ -50,4 +50,28 @@ public sealed class DMFParserTests : ContentUnitTest {
         Assert.That(window.ControlDescriptors.Select(control => control.Id.Value), Is.EquivalentTo(new[] { "probelabel" }));
         Assert.That(((ControlDescriptorLabel)window.ControlDescriptors.Single()).Text.Value, Is.EqualTo("a // b"));
     }
+
+    [Test]
+    public void FirstWindowWithAnIdIsKept() {
+        var skin = string.Join("\n",
+            "window \"dup\"",
+            "\telem \"dup\"",
+            "\t\ttype = MAIN",
+            "\t\ttitle = \"first\"",
+            "\telem \"firstonly\"",
+            "\t\ttype = LABEL",
+            "window \"dup\"",
+            "\telem \"dup\"",
+            "\t\ttype = MAIN",
+            "\t\ttitle = \"second\"",
+            "\telem \"secondonly\"",
+            "\t\ttype = LABEL");
+
+        var parser = new DMFParser(new DMFLexer(skin, allowLineComments: true), _serializationManager);
+        var window = parser.Interface().WindowDescriptors.Single();
+
+        Assert.That(parser.Errors, Is.Empty);
+        Assert.That(window.Title.Value, Is.EqualTo("first"));
+        Assert.That(window.ControlDescriptors.Select(control => control.Id.Value), Is.EquivalentTo(new[] { "firstonly" }));
+    }
 }
