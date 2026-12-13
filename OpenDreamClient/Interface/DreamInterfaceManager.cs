@@ -82,7 +82,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public void LoadInterfaceFromSource(string source) {
         Reset();
 
-        DMFLexer dmfLexer = new DMFLexer(source);
+        DMFLexer dmfLexer = new DMFLexer(source, allowLineComments: true);
         DMFParser dmfParser = new DMFParser(dmfLexer, _serializationManager);
         InterfaceDescriptor interfaceDescriptor = dmfParser.Interface();
 

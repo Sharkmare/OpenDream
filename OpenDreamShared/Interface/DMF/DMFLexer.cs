@@ -3,7 +3,7 @@ using System.Text;
 
 namespace OpenDreamShared.Interface.DMF;
 
-public sealed class DMFLexer(string source) {
+public sealed class DMFLexer(string source, bool allowLineComments = false) {
     public enum TokenType {
         Error,
 
@@ -44,6 +44,12 @@ public sealed class DMFLexer(string source) {
 
         while (c is ' ' or '\r' or '\t') // Skip these
             c = Advance();
+
+        // Dream Seeker reads "//" outside a quoted value in a skin file as a comment to the end of the line
+        if (allowLineComments && c == '/' && PeekNext() == '/') {
+            while (c is not '\n' && !AtEndOfSource)
+                c = Advance();
+        }
 
         switch (c) {
             case '\0':
@@ -156,6 +162,10 @@ public sealed class DMFLexer(string source) {
 
     private char GetCurrent() {
         return !AtEndOfSource ? source[_currentSourceIndex] : '\0';
+    }
+
+    private char PeekNext() {
+        return _currentSourceIndex + 1 < source.Length ? source[_currentSourceIndex + 1] : '\0';
     }
 
     private char Advance() {

@@ -15,7 +15,7 @@ public sealed class DMFResource : DreamResource {
 
     private void ParseAndLoadResources(ISerializationManager serializationManager) {
         //parse and extract resources, loading them into the cache
-        var lexer = new DMFLexer(ReadAsString() ?? "");
+        var lexer = new DMFLexer(ReadAsString() ?? "", allowLineComments: true);
         var parser = new DMFParser(lexer, serializationManager);
         InterfaceDescriptor interfaceDescriptor = parser.Interface();
 
