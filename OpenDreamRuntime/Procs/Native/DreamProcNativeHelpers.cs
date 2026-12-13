@@ -199,7 +199,7 @@ internal static partial class DreamProcNativeHelpers {
             seenAreas.Add(areaCenter);
             foreach(var turf in areaCenter.Turfs) {
                 AddToList(new(turf));
-                foreach(var content in turf.Contents.Enumerate()) {
+                foreach(var content in turf.EnumerateContents()) {
                     AddToList(content);
                 }
             }
@@ -208,7 +208,7 @@ internal static partial class DreamProcNativeHelpers {
         } else if(center is DreamObjectTurf turfCenter) {
             if(includeCenter) { // if we're orange, we want to skip the else block too
                 AddToList(new(center));
-                foreach(DreamValue content in turfCenter.Contents.Enumerate()) {
+                foreach(DreamValue content in turfCenter.EnumerateContents()) {
                     AddToList(content);
                 }
             }
@@ -249,7 +249,7 @@ internal static partial class DreamProcNativeHelpers {
         // finally, add the surrounding turfs
         foreach (var turf in DreamProcNativeHelpers.MakeViewSpiral(center, range)) {
             AddToList(new DreamValue(turf));
-            foreach (DreamValue content in turf.Contents.Enumerate()) {
+            foreach (DreamValue content in turf.EnumerateContents()) {
                 AddToList(content);
             }
         }

@@ -1,7 +1,9 @@
 using OpenDreamRuntime.Objects;
+using OpenDreamRuntime.Procs;
 using OpenDreamShared;
 using Robust.Server;
 using Robust.Shared.Analyzers;
+using Robust.Shared.IoC;
 using Robust.UnitTesting;
 
 namespace OpenDreamRuntime.Benchmark;
@@ -17,6 +19,15 @@ public class RuntimeBench : RobustIntegrationTest {
 
     protected ServerIntegrationInstance Server => _sharedServer ??= StartWorld();
     protected DreamObjectTree ObjectTree => Server.ResolveDependency<DreamObjectTree>();
+
+    /// <summary>Looks up a global proc of the DM environment and lets this thread run it, since procs resolve engine services through per-thread IoC</summary>
+    protected DreamProc GlobalProc(string name) {
+        IoCManager.InitThread(Server.InstanceDependencyCollection, replaceExisting: true);
+        return ObjectTree.TryGetGlobalProc(name, out var proc) ? proc : throw new InvalidOperationException($"No global proc {name}");
+    }
+
+    protected void CallOnWorld(DreamProc proc) =>
+        DreamThread.Run(proc, Server.ResolveDependency<DreamManager>().WorldInstance, null).Dispose();
 
     private ServerIntegrationInstance StartWorld() {
         var compiler = new DMCompiler.DMCompiler();

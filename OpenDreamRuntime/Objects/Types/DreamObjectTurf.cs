@@ -6,10 +6,13 @@ namespace OpenDreamRuntime.Objects.Types;
 
 public sealed class DreamObjectTurf : DreamObjectAtom {
     public readonly int X, Y, Z;
-    public readonly TurfContentsList Contents;
+    public TurfContentsList Contents => _contents ??= new TurfContentsList(ObjectTree.List.ObjectDefinition, this);
+    public int ContentsCount => Cell.Movables.Count;
     public ImmutableAppearance Appearance;
     public IDreamMapManager.Cell Cell;
     public bool IsDense;
+
+    private TurfContentsList? _contents;
 
     public DreamObjectTurf(DreamObjectDefinition objectDefinition, int x, int y, int z) : base(objectDefinition) {
         X = x;
@@ -18,7 +21,6 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
 
         Cell = default!; // NEEDS to be set by DreamMapManager after creation
         Appearance = default!; // This will be set by DreamMapManager
-        Contents = new TurfContentsList(ObjectTree.List.ObjectDefinition, this);
     }
 
     public override void Initialize(DreamProcArguments args) {
@@ -49,9 +51,15 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         DreamMapManager.SetTurfAppearance(this, newAppearance);
     }
 
+    /// <summary>The movables on this turf, without creating its contents list</summary>
+    public IEnumerable<DreamValue> EnumerateContents() {
+        foreach (var movable in Cell.Movables)
+            yield return new(movable);
+    }
+
     protected override void HandleDeletion() {
-        Contents.DecRef();
-        Contents.Delete();
+        _contents?.DecRef();
+        _contents?.Delete();
         base.HandleDeletion();
     }
 

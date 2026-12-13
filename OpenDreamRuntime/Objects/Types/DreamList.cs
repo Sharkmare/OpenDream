@@ -1604,11 +1604,12 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
             }
 
             index -= 1;
-            int contentsLength = turf.Contents.GetLength();
+            int contentsLength = turf.ContentsCount;
 
             if (index <= contentsLength) { // The index references one of the turf's contents
-                var contentsItem = turf.Contents.GetElement(new(index));
-                return contentsItem;
+                var movable = turf.Cell.Movables[index - 1];
+                movable.IncRef();
+                return new(movable);
             }
 
             index -= contentsLength;
@@ -1625,7 +1626,7 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
         foreach (var turf in area.Turfs) {
             yield return new(turf);
 
-            foreach (var content in turf.Contents.Enumerate())
+            foreach (var content in turf.EnumerateContents())
                 yield return content;
         }
     }
@@ -1656,7 +1657,7 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
         int length = area.Turfs.Count;
 
         foreach (var turf in area.Turfs)
-            length += turf.Contents.GetLength();
+            length += turf.ContentsCount;
 
         return length;
     }
