@@ -19,7 +19,9 @@ public class DreamList : DreamObject, IDreamList {
 
     public virtual bool IsAssociative => _associativeValues is { Count: > 0 };
 
-    private readonly List<DreamValue> _elements;
+    private List<DreamValue>? _elements;
+    private List<DreamValue> Elements => _elements ??= new List<DreamValue>();
+    private int ElementCount => _elements?.Count ?? 0;
     private Dictionary<DreamValue, DreamValue>? _associativeValues;
 
     #if TOOLS
@@ -30,7 +32,7 @@ public class DreamList : DreamObject, IDreamList {
         if (size >= DreamManager.ListPoolThreshold && ListPool.TryPop(out var poppedValues)) {
             _elements = poppedValues;
             _elements.EnsureCapacity(size);
-        } else {
+        } else if (size > 0) {
             _elements = new List<DreamValue>(size);
         }
     }
@@ -99,13 +101,14 @@ public class DreamList : DreamObject, IDreamList {
 
     // Hold on to large lists for reuse later
     protected override void HandleDeletion() {
-        foreach (var value in _elements)
-            value.DecRef();
+        if (_elements != null)
+            foreach (var value in _elements)
+                value.DecRef();
         if (_associativeValues != null)
             foreach (var assocValue in _associativeValues.Values)
                 assocValue.DecRef();
 
-        if (_elements.Capacity > DreamManager.ListPoolThreshold && ListPool.Count < DreamManager.ListPoolSize) {
+        if (_elements != null && _elements.Capacity > DreamManager.ListPoolThreshold && ListPool.Count < DreamManager.ListPoolSize) {
             _elements.Clear();
             ListPool.Push(_elements);
         }
@@ -141,14 +144,17 @@ public class DreamList : DreamObject, IDreamList {
     /// </summary>
     [Obsolete("Deprecated. Use EnumerateValues() instead.")]
     public virtual List<DreamValue> GetKeys() {
-        return [.._elements]; // Returns a copy for parity with DreamAssocList.
+        return _elements is null ? [] : [.._elements]; // Returns a copy for parity with DreamAssocList.
     }
 
     public virtual IEnumerable<DreamValue> Enumerate() {
-        return _elements;
+        return _elements ?? Enumerable.Empty<DreamValue>();
     }
 
     public IEnumerable<KeyValuePair<DreamValue, DreamValue>> EnumeratePairs() {
+        if (_elements == null)
+            yield break;
+
         foreach (var value in _elements) {
             if (_associativeValues?.TryGetValue(value, out var associativeValue) is true) {
                 yield return new(value, associativeValue);
@@ -172,7 +178,7 @@ public class DreamList : DreamObject, IDreamList {
     [MustDisposeResource]
     public virtual DreamValue GetElement(DreamValue key) {
         if (key.TryGetValueAsInteger(out int keyInteger)) {
-            var value = _elements[keyInteger - 1]; //1-indexed
+            var value = Elements[keyInteger - 1]; //1-indexed
 
             value.IncRef();
             return value;
@@ -188,19 +194,19 @@ public class DreamList : DreamObject, IDreamList {
 
     public virtual void Set(DreamValue key, DreamValue value, bool allowGrowth = false) {
         if (key.TryGetValueAsInteger(out int keyInteger)) {
-            if (allowGrowth && keyInteger == _elements.Count + 1) {
+            if (allowGrowth && keyInteger == ElementCount + 1) {
                 value.IncRef();
-                _elements.Add(value);
+                Elements.Add(value);
             } else {
-                var oldValue = _elements[keyInteger - 1];
+                var oldValue = Elements[keyInteger - 1];
 
                 value.IncRef();
                 oldValue.DecRef();
-                _elements[keyInteger - 1] = value;
+                Elements[keyInteger - 1] = value;
             }
         } else {
             if (!ContainsKey(key)) {
-                _elements.Add(key);
+                Elements.Add(key);
                 key.IncRef();
             }
 
@@ -216,7 +222,7 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual void Remove(DreamValue value) {
-        int valueIndex = _elements.LastIndexOf(value);
+        int valueIndex = _elements?.LastIndexOf(value) ?? -1;
 
         if (valueIndex != -1) {
             if (_associativeValues?.TryGetValue(value, out var associatedValue) is true)  {
@@ -224,7 +230,7 @@ public class DreamList : DreamObject, IDreamList {
                 _associativeValues.Remove(value);
             }
 
-            _elements.RemoveAt(valueIndex);
+            Elements.RemoveAt(valueIndex);
             value.DecRef();
         }
 
@@ -232,17 +238,17 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual void Add(DreamValue value) {
-        _elements.Add(value);
+        Elements.Add(value);
         value.IncRef();
         UpdateTracyContentsMemory();
     }
 
     //Does not include associations
     public virtual bool ContainsKey(DreamValue value) {
-        var count = _elements.Count;
+        var count = ElementCount;
 
         for (int i = 0; i < count; i++) {
-            if (_elements[i].Equals(value))
+            if (Elements[i].Equals(value))
                 return true;
         }
 
@@ -254,10 +260,10 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        if (end == 0 || end > _elements.Count) end = _elements.Count + 1;
+        if (end == 0 || end > ElementCount) end = ElementCount + 1;
 
         for (int i = start; i < end; i++) {
-            if (_elements[i - 1].Equals(value)) return i;
+            if (Elements[i - 1].Equals(value)) return i;
         }
 
         return 0;
@@ -269,11 +275,11 @@ public class DreamList : DreamObject, IDreamList {
             0 => 1,
             _ => start
         };
-        if (end == 0 || end > (_elements.Count + 1)) end = _elements.Count + 1;
+        if (end == 0 || end > (ElementCount + 1)) end = ElementCount + 1;
 
         if (_associativeValues != null) {
             for (int i = start; i < end; i++) {
-                var key = _elements[i - 1];
+                var key = Elements[i - 1];
 
                 if (_associativeValues.Remove(key, out var assocValue)) {
                     assocValue.DecRef();
@@ -283,17 +289,17 @@ public class DreamList : DreamObject, IDreamList {
 
         if (end > start) {
             for (int i = start; i < end; i++) {
-                _elements[i - 1].DecRef();
+                Elements[i - 1].DecRef();
             }
 
-            _elements.RemoveRange(start - 1, end - start);
+            Elements.RemoveRange(start - 1, end - start);
         }
 
         UpdateTracyContentsMemory();
     }
 
     public void Insert(int index, DreamValue value) {
-        _elements.Insert(index - 1, value);
+        Elements.Insert(index - 1, value);
         value.IncRef();
         UpdateTracyContentsMemory();
     }
@@ -307,10 +313,10 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public void Resize(int size) {
-        if (size > _elements.Count) {
-            _elements.EnsureCapacity(size);
+        if (size > ElementCount) {
+            Elements.EnsureCapacity(size);
 
-            for (int i = _elements.Count; i < size; i++) {
+            for (int i = ElementCount; i < size; i++) {
                 Add(DreamValue.Null);
             }
         } else {
@@ -326,11 +332,11 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual int GetLength() {
-        return _elements.Count;
+        return ElementCount;
     }
 
     public DreamList Union(DreamList other) {
-        DreamList newList = new DreamList(ObjectDefinition, _elements.Union(other.GetKeys()).ToList(), null);
+        DreamList newList = new DreamList(ObjectDefinition, (_elements ?? Enumerable.Empty<DreamValue>()).Union(other.GetKeys()).ToList(), null);
         Dictionary<DreamValue, DreamValue> otherAssociations = other.GetPairs();
         foreach (DreamValue value in newList.Enumerate()) {
             // Existing left pairs win, only values newly contributed by the right list use its association
@@ -372,7 +378,7 @@ public class DreamList : DreamObject, IDreamList {
     [Conditional("TOOLS")]
     private void UpdateTracyContentsMemory() {
         #if TOOLS
-        var valueCount = _elements.Count + (_associativeValues?.Count ?? 0);
+        var valueCount = ElementCount + (_associativeValues?.Count ?? 0);
         var totalSize = Unsafe.SizeOf<DreamList>() + valueCount * Unsafe.SizeOf<DreamValue>();
 
         _tracyContentsMemoryId?.ReleaseMemory();
