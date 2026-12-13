@@ -106,13 +106,13 @@ public class DreamObjectMovable : DreamObjectAtom {
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
             case "x":
-                value = new(X);
+                value = new((Loc as DreamObjectTurf)?.X ?? 0);
                 return true;
             case "y":
-                value = new(Y);
+                value = new((Loc as DreamObjectTurf)?.Y ?? 0);
                 return true;
             case "z":
-                value = new(Z);
+                value = new((Loc as DreamObjectTurf)?.Z ?? 0);
                 return true;
             case "loc":
                 Loc?.IncRef();
@@ -151,9 +151,10 @@ public class DreamObjectMovable : DreamObjectAtom {
             case "x":
             case "y":
             case "z": {
-                int x = (varName == "x") ? value.MustGetValueAsInteger() : X;
-                int y = (varName == "y") ? value.MustGetValueAsInteger() : Y;
-                int z = (varName == "z") ? value.MustGetValueAsInteger() : Z;
+                var turf = Loc as DreamObjectTurf;
+                int x = (varName == "x") ? value.MustGetValueAsInteger() : turf?.X ?? 1;
+                int y = (varName == "y") ? value.MustGetValueAsInteger() : turf?.Y ?? 1;
+                int z = (varName == "z") ? value.MustGetValueAsInteger() : turf?.Z ?? 1;
 
                 DreamMapManager.TryGetTurfAt((x, y), z, out var newLoc);
                 SetLoc(newLoc);
