@@ -1600,13 +1600,16 @@ namespace OpenDreamRuntime.Procs {
                 return nullOrFalse;
             }
 
-            if (value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null) {
-                if (dreamObject.IsSubtypeOf(type)) {
-                    return doCast ? new DreamValue(dreamObject) : DreamValue.True;
-                }
+            if (value.TryGetValueAsDreamObject(out var dreamObject) && IsInstanceOf(dreamObject, type)) {
+                return doCast ? new DreamValue(dreamObject) : DreamValue.True;
             }
 
             return nullOrFalse;
+        }
+
+        // BYOND treats a filter as an instance of no type, not even /dm_filter
+        private static bool IsInstanceOf([NotNullWhen(true)] DreamObject? dreamObject, TreeEntry type) {
+            return dreamObject is not null and not DreamObjectFilter && dreamObject.IsSubtypeOf(type);
         }
 
         #endregion Comparisons
@@ -3517,11 +3520,8 @@ namespace OpenDreamRuntime.Procs {
             int typeId = state.ReadInt();
             var typeValue = state.Proc.ObjectTree.Types[typeId];
 
-            if (value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null) {
-                state.Push(new DreamValue(dreamObject.IsSubtypeOf(typeValue) ? 1 : 0));
-            } else {
-                state.Push(new DreamValue(0));
-            }
+            value.TryGetValueAsDreamObject(out var dreamObject);
+            state.Push(new DreamValue(IsInstanceOf(dreamObject, typeValue) ? 1 : 0));
 
             return ProcStatus.Continue;
         }
