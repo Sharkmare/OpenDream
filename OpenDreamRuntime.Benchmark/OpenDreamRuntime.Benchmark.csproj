@@ -12,6 +12,7 @@
     <Platforms>AnyCPU</Platforms>
     <RootNamespace>OpenDreamRuntime.Benchmark</RootNamespace>
     <NoWarn>NU1507</NoWarn>
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,6 +25,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OpenDreamRuntime\OpenDreamRuntime.csproj" />
+    <ProjectReference Include="..\OpenDreamServer\OpenDreamServer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="DMProject\**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\DMCompiler\DMStandard\**" Link="DMStandard\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -38,5 +45,6 @@
 
   <Import Project="..\RobustToolbox\Imports\Server.props" />
   <Import Project="..\RobustToolbox\Imports\Shared.props" />
+  <Import Project="..\RobustToolbox\Imports\Testing.props" />
   <Import Project="..\RobustToolbox\MSBuild\Robust.Properties.targets" />
 </Project>
