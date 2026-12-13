@@ -99,9 +99,7 @@ internal static class DreamProcNativeDatabaseQuery {
     public static DreamValue NativeProc_NextRow(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var query = (DreamObjectDatabaseQuery)src!;
 
-        query.NextRow();
-
-        return DreamValue.Null;
+        return new DreamValue(query.NextRow() ? 1 : 0);
     }
 
     [DreamProc("GetColumn")]

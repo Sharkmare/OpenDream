@@ -146,8 +146,8 @@ public sealed class DreamObjectDatabaseQuery(DreamObjectDefinition objectDefinit
         }
     }
 
-    public void NextRow() {
-        _reader?.Read();
+    public bool NextRow() {
+        return _reader?.Read() ?? false;
     }
 
     /// <summary>
