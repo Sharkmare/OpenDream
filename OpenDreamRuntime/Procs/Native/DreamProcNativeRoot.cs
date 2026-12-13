@@ -326,7 +326,10 @@ internal static class DreamProcNativeRoot {
         else if (end > text.Length + 1) end = text.Length + 1;
 
         if (start == 0) return DreamValue.EmptyString;
-        else if (start < 0) start += text.Length + 1;
+        else if (start < 0) start = Math.Max(start + text.Length + 1, 1);
+
+        if (start >= end)
+            return DreamValue.EmptyString;
 
         return new DreamValue(text.Substring(start - 1, end - start));
     }
@@ -349,10 +352,10 @@ internal static class DreamProcNativeRoot {
         else if (end > textElements.LengthInTextElements + 1) end = textElements.LengthInTextElements + 1;
 
         if (start == 0) return DreamValue.EmptyString;
-        else if (start < 0) start += textElements.LengthInTextElements + 1;
+        else if (start < 0) start = Math.Max(start + textElements.LengthInTextElements + 1, 1);
 
-        if (start > textElements.LengthInTextElements)
-            return new(string.Empty);
+        if (start >= end)
+            return DreamValue.EmptyString;
 
         return new DreamValue(textElements.SubstringByTextElements(start - 1, end - start));
     }
