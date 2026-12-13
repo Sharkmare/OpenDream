@@ -120,11 +120,45 @@ namespace OpenDreamRuntime.Procs {
             return ProcStatus.Continue;
         }
 
+        /// <summary>A snapshot of a turf's or movable's contents, read without creating its contents list</summary>
+        private static DreamValue[]? SnapshotAtomContents(DreamObject dreamObject) {
+            switch (dreamObject) {
+                case DreamObjectTurf turf: {
+                    var movables = turf.Cell.Movables;
+                    var values = new DreamValue[movables.Count];
+                    for (int i = 0; i < values.Length; i++)
+                        values[i] = new DreamValue(movables[i]);
+                    return values;
+                }
+                case DreamObjectMovable movable: {
+                    var children = movable.ContentsInOrder;
+                    var values = new DreamValue[children.Count];
+                    for (int i = 0; i < values.Length; i++)
+                        values[i] = new DreamValue(children[i]);
+                    return values;
+                }
+                default:
+                    return null;
+            }
+        }
+
+        private static bool IsInAtomContents(DreamObject container, DreamValue value) =>
+            container is DreamObjectTurf or DreamObjectMovable && value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) && movable.Loc == container;
+
         private static IDreamValueEnumerator GetContentsEnumerator(AtomManager atomManager, DreamValue value, TreeEntry? filterType) {
             if (!value.TryGetValueAsIDreamList(out var list)) {
                 if (value.TryGetValueAsDreamObject(out var dreamObject)) {
                     if (dreamObject == null)
                         return new DreamValueArrayEnumerator([], null);
+
+                    if (SnapshotAtomContents(dreamObject) is { } atomContents) {
+                        foreach (var content in atomContents)
+                            content.IncRef();
+
+                        return filterType == null
+                            ? new DreamValueArrayEnumerator(atomContents, null)
+                            : new FilteredDreamValueArrayEnumerator(atomContents, null, filterType);
+                    }
 
                     if (dreamObject is DreamObjectAtom) {
                         using var contents = dreamObject.GetVariable("contents");
@@ -699,6 +733,9 @@ namespace OpenDreamRuntime.Procs {
             if (listValue.TryGetValueAsDreamObject(out var listObject) && listObject != null) {
                 IDreamList list;
                 switch (listObject) {
+                    case DreamObjectTurf or DreamObjectMovable:
+                        state.Push(new DreamValue(IsInAtomContents(listObject, value) ? 1 : 0));
+                        return ProcStatus.Continue;
                     case DreamObjectAtom or DreamObjectWorld:
                         using (var contents = listObject.GetVariable("contents"))
                             list = contents.MustGetValueAsDreamList();
@@ -2315,8 +2352,9 @@ namespace OpenDreamRuntime.Procs {
                 return ProcStatus.Continue;
             }
 
-            DreamList? containerList;
-            if (container is DreamObjectAtom) {
+            DreamList? containerList = null;
+            var isAtomContainer = container is DreamObjectTurf or DreamObjectMovable;
+            if (!isAtomContainer && container is DreamObjectAtom) {
                 using var contents = container.GetVariable("contents");
 
                 contents.TryGetValueAsDreamList(out containerList);
@@ -2327,19 +2365,22 @@ namespace OpenDreamRuntime.Procs {
             if (value.TryGetValueAsString(out var refString)) {
                 using var refValue = state.Proc.RefManager.LocateRef(refString);
 
-                if(container is not DreamObjectWorld && containerList is not null) { //if it's a valid ref, it's in world, we don't need to check
+                if (isAtomContainer) {
+                    state.Push(IsInAtomContents(container, refValue) ? refValue : DreamValue.Null);
+                } else if(container is not DreamObjectWorld && containerList is not null) { //if it's a valid ref, it's in world, we don't need to check
                     state.Push(containerList.ContainsKey(refValue) ? refValue : DreamValue.Null);
                 } else {
                     state.Push(refValue);
                 }
             } else if (value.TryGetValueAsType(out var ancestor)) {
-                if (containerList == null) {
+                var atomContents = isAtomContainer ? SnapshotAtomContents(container) : null;
+                if (containerList == null && atomContents == null) {
                     state.Push(DreamValue.Null);
 
                     return ProcStatus.Continue;
                 }
 
-                foreach (DreamValue containerItem in containerList.GetKeys()) {
+                foreach (DreamValue containerItem in (IEnumerable<DreamValue>?)atomContents ?? containerList!.GetKeys()) {
                     DreamObjectDefinition itemDef;
                     if (containerItem.TryGetValueAsType(out var type)) {
                         itemDef = type.ObjectDefinition;
@@ -2357,6 +2398,8 @@ namespace OpenDreamRuntime.Procs {
                 }
 
                 state.Push(DreamValue.Null);
+            } else if (isAtomContainer) {
+                state.Push(IsInAtomContents(container, value) ? value : DreamValue.Null);
             } else {
                 if (containerList == null) {
                     state.Push(DreamValue.Null);

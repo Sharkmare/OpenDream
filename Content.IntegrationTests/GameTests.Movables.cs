@@ -61,6 +61,23 @@ public sealed partial class GameTests {
         });
     }
 
+    [Test]
+    public async Task ContentsOperatorsLeaveTheTurfWithoutAContentsList() {
+        var (_, server) = await Pair;
+        await server.WaitAssertion(() => {
+            var dreamManager = server.ResolveDependency<DreamManager>();
+            server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((4, 3), 1, out var probedTurf);
+            server.ResolveDependency<DreamObjectTree>().TryGetGlobalProc("probe_contents_ops", out var probe);
+            var contentsField = typeof(DreamObjectTurf).GetField("_contents", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+            DreamThread.Run(probe!, dreamManager.WorldInstance, null, new DreamValue(probedTurf!)).Dispose();
+
+            Assert.That(dreamManager.LastDMException, Is.Null);
+            Assert.That(contentsField, Is.Not.Null);
+            Assert.That(contentsField!.GetValue(probedTurf), Is.Null);
+        });
+    }
+
     private static DreamObjectMovable Spawn(DreamObjectTree objectTree, string type, DreamObjectAtom loc) {
         var movable = objectTree.CreateObject<DreamObjectMovable>(objectTree.GetTreeEntry(type));
         movable.InitSpawn(new DreamProcArguments([new DreamValue(loc)]));
