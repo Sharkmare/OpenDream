@@ -21,7 +21,7 @@ public sealed partial class DMISpriteSystem : EntitySystem {
 
     public void SetSpriteAppearance(Entity<DMISpriteComponent> ent, MutableAppearance appearance, bool dirty = true) {
         DMISpriteComponent component = ent.Comp;
-        component.Appearance = new ImmutableAppearance(appearance, _appearance);
+        component.Appearance = _appearance.AddAppearance(appearance);
         if(dirty)
             Dirty(ent, component);
     }

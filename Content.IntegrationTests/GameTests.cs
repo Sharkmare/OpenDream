@@ -1,17 +1,23 @@
 using System.Threading.Tasks;
+using Robust.UnitTesting;
 using NUnit.Framework;
 using OpenDreamRuntime;
 
 namespace Content.IntegrationTests;
 [TestFixture]
-public sealed class GameTests : ContentIntegrationTest {
+[NonParallelizable]
+public sealed partial class GameTests : ContentIntegrationTest {
+    // The native BYOND API can only start once per process, so every test in this fixture shares one server
+    private Task<(ClientIntegrationInstance Client, ServerIntegrationInstance Server)> _pair;
+
+    private Task<(ClientIntegrationInstance Client, ServerIntegrationInstance Server)> Pair => _pair ??= StartConnectedServerClientPair();
 
     /// <summary>
     /// Tests to make sure the IntegrationTest project does not runtime.
     /// </summary>
     [Test]
     public async Task NoRuntimesTest() {
-        var (client, server) = await StartConnectedServerClientPair();
+        var (client, server) = await Pair;
         await RunTicksSync(client, server, 1000);
         Assert.That(server.IsAlive);
         var manager = server.ResolveDependency<DreamManager>();
