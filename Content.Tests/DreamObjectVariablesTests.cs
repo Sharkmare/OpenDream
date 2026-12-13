@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
 using NUnit.Framework;
 using OpenDreamRuntime;
 using OpenDreamRuntime.Objects;
@@ -39,6 +41,40 @@ public sealed class DreamObjectVariablesTests {
             Assert.That(variables.TryGetValue("missing", out _), Is.False);
         } finally {
             DreamObjectVariables.MaxArrayEntries = defaultLimit;
+        }
+    }
+
+    [Test]
+    public void SkipsOnlyUnsetValuesIdenticalToTheDefault() {
+        var defaults = new Dictionary<string, DreamValue> { ["number"] = new(5), ["zero"] = new(0), ["text"] = new("five") };
+        DreamObjectVariables variables = default;
+
+        Assert.That(variables.Set("number", new DreamValue(5), defaults, out _), Is.EqualTo(VariableSetOutcome.SkippedDefault));
+        Assert.That(variables.Set("text", new DreamValue(new string("five".AsSpan())), defaults, out _), Is.EqualTo(VariableSetOutcome.SkippedDefault));
+        Assert.That(variables.TryGetValue("number", out _), Is.False);
+        Assert.That(variables.Set("zero", new DreamValue(-0f), defaults, out _), Is.EqualTo(VariableSetOutcome.Added));
+        Assert.That(variables.Set("undeclared", new DreamValue(5), defaults, out _), Is.EqualTo(VariableSetOutcome.Added));
+
+        Assert.That(variables.Set("number", new DreamValue(6), defaults, out _), Is.EqualTo(VariableSetOutcome.Added));
+        Assert.That(variables.Set("number", new DreamValue(5), defaults, out var replaced), Is.EqualTo(VariableSetOutcome.Replaced));
+        Assert.That(replaced.UnsafeGetValueAsFloat(), Is.EqualTo(6));
+        Assert.That(variables.TryGetValue("number", out var stored), Is.True);
+        Assert.That(stored.UnsafeGetValueAsFloat(), Is.EqualTo(5));
+    }
+
+    [Test]
+    public void ArrayHoldsExactlyTheSetVariables() {
+        var storage = typeof(DreamObjectVariables).GetField("_storage", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        object boxed = default(DreamObjectVariables);
+        for (var count = 1; count <= DreamObjectVariables.MaxArrayEntries + 1; count++) {
+            var variables = (DreamObjectVariables)boxed;
+            variables.Set($"var{count}", new DreamValue(count), out _);
+            boxed = variables;
+            var stored = storage.GetValue(boxed);
+            if (count <= DreamObjectVariables.MaxArrayEntries)
+                Assert.That(((Array)stored!).Length, Is.EqualTo(count));
+            else
+                Assert.That(stored, Is.InstanceOf<Dictionary<string, DreamValue>>());
         }
     }
 }

@@ -276,8 +276,12 @@ public class DreamObject {
     public void SetVariableValue(string name, DreamValue value) {
         DebugTools.Assert(!Deleted, "Cannot call SetVariableValue() on a deleted object");
 
+        var outcome = Variables.Set(name, value, ObjectDefinition.Variables, out var oldValue);
+        if (outcome == VariableSetOutcome.SkippedDefault)
+            return;
+
         value.IncRef();
-        if (Variables.Set(name, value, out var oldValue))
+        if (outcome == VariableSetOutcome.Replaced)
             oldValue.DecRef();
     }
 

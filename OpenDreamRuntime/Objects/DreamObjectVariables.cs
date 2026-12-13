@@ -2,14 +2,19 @@ using System.Runtime.InteropServices;
 
 namespace OpenDreamRuntime.Objects;
 
-/// <summary>The variables an object has set on itself, in a short array while there are few and a dictionary once there are many</summary>
+public enum VariableSetOutcome {
+    Added,
+    Replaced,
+    SkippedDefault
+}
+
+/// <summary>The variables an object has set on itself, in an exactly sized array while there are few and a dictionary once there are many</summary>
 public struct DreamObjectVariables {
-    private const int InitialCapacity = 4;
     /// <summary>How many variables an object keeps in its array before moving them to a dictionary, settable so a server can tune it</summary>
-    public static int MaxArrayEntries { get; set; } = 16;
+    public static int MaxArrayEntries { get; set; } = 32;
 
     private struct Entry {
-        public string? Name;
+        public string Name;
         public DreamValue Value;
     }
 
@@ -20,9 +25,6 @@ public struct DreamObjectVariables {
         switch (_storage) {
             case Entry[] entries:
                 foreach (ref readonly var entry in entries.AsSpan()) {
-                    if (entry.Name == null)
-                        break;
-
                     if (entry.Name == name) {
                         value = entry.Value;
                         return true;
@@ -40,57 +42,73 @@ public struct DreamObjectVariables {
 
     /// <summary>Stores a value, returning true and the value it replaced if the variable was already set</summary>
     public bool Set(string name, DreamValue value, out DreamValue replaced) {
+        return Set(name, value, null, out replaced) == VariableSetOutcome.Replaced;
+    }
+
+    /// <summary>Stores a value unless the variable is unset and the value is identical to its entry in <paramref name="defaults"/></summary>
+    public VariableSetOutcome Set(string name, DreamValue value, Dictionary<string, DreamValue>? defaults, out DreamValue replaced) {
         if (_storage is Dictionary<string, DreamValue> dictionary) {
-            ref var stored = ref CollectionsMarshal.GetValueRefOrAddDefault(dictionary, name, out var wasSet);
-            replaced = stored;
-            stored = value;
-            return wasSet;
+            if (dictionary.TryGetValue(name, out replaced)) {
+                dictionary[name] = value;
+                return VariableSetOutcome.Replaced;
+            }
+
+            if (IsDefault(name, value, defaults))
+                return VariableSetOutcome.SkippedDefault;
+
+            dictionary[name] = value;
+            return VariableSetOutcome.Added;
         }
 
-        var entries = (Entry[]?)_storage ?? new Entry[InitialCapacity];
-        _storage = entries;
-
-        var index = 0;
-        for (; index < entries.Length; index++) {
+        var entries = (Entry[]?)_storage ?? [];
+        for (var index = 0; index < entries.Length; index++) {
             ref var entry = ref entries[index];
-            if (entry.Name == null)
-                break;
-
             if (entry.Name == name) {
                 replaced = entry.Value;
                 entry.Value = value;
-                return true;
+                return VariableSetOutcome.Replaced;
             }
         }
 
         replaced = default;
-        if (index < entries.Length) {
-            entries[index] = new Entry { Name = name, Value = value };
-        } else if (entries.Length < MaxArrayEntries) {
-            Array.Resize(ref entries, Math.Min(entries.Length * 2, MaxArrayEntries));
-            entries[index] = new Entry { Name = name, Value = value };
+        if (IsDefault(name, value, defaults))
+            return VariableSetOutcome.SkippedDefault;
+
+        if (entries.Length < MaxArrayEntries) {
+            Array.Resize(ref entries, entries.Length + 1);
+            entries[^1] = new Entry { Name = name, Value = value };
             _storage = entries;
         } else {
             var promoted = new Dictionary<string, DreamValue>(entries.Length * 2);
             foreach (var entry in entries)
-                promoted[entry.Name!] = entry.Value;
+                promoted[entry.Name] = entry.Value;
 
             promoted[name] = value;
             _storage = promoted;
         }
 
-        return false;
+        return VariableSetOutcome.Added;
+    }
+
+    private static bool IsDefault(string name, DreamValue value, Dictionary<string, DreamValue>? defaults) {
+        return defaults != null && defaults.TryGetValue(name, out var defaultValue) && IsIdentical(defaultValue, value);
+    }
+
+    // Floats compare by bits so -0 and NaN payloads are kept as written
+    private static bool IsIdentical(DreamValue first, DreamValue second) {
+        if (first.Type != second.Type)
+            return false;
+
+        return first.Type == DreamValue.DreamValueType.Float
+            ? BitConverter.SingleToInt32Bits(first.UnsafeGetValueAsFloat()) == BitConverter.SingleToInt32Bits(second.UnsafeGetValueAsFloat())
+            : first.Equals(second);
     }
 
     public void Clear() {
         switch (_storage) {
             case Entry[] entries:
-                foreach (ref readonly var entry in entries.AsSpan()) {
-                    if (entry.Name == null)
-                        break;
-
+                foreach (ref readonly var entry in entries.AsSpan())
                     entry.Value.DecRef();
-                }
 
                 break;
             case Dictionary<string, DreamValue> dictionary:
