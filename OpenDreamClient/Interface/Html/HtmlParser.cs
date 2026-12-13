@@ -100,16 +100,16 @@ public static class HtmlParser {
                             // ignore closing tags of void elements since they don't
                             // do anything anyway. Should probably warn.
                             return;
-                        } else if (tags.Count == 0) {
-                            Sawmill.Error("Unexpected closing tag");
-                            return;
-                        } else if (tags.Peek() != tagType) {
-                            Sawmill.Error($"Invalid closing tag </{tagType}>, expected </{tags.Peek()}>");
-                            return;
+                        } else if (!tags.Contains(tagType)) {
+                            break;
                         }
 
-                        appendTo.Pop();
-                        tags.Pop();
+                        // Dream Seeker ignores a closing tag with no open tag of its type, and one for an outer tag closes every tag inside it
+                        string closed;
+                        do {
+                            closed = tags.Pop();
+                            appendTo.Pop();
+                        } while (closed != tagType);
                     } else {
                         // If a comment contained other HTML tags, we need to make sure those also
                         // get skipped.
