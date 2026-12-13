@@ -266,6 +266,32 @@ public sealed partial class DreamConnection {
     }
 
     public void OutputDreamValue(DreamValue value) {
+        var soundMessage = CreateSoundMessage(value, _resourceManager);
+        if (soundMessage != null) {
+            Session?.Channel.SendMessage(soundMessage);
+            return;
+        }
+
+        // Prune any remaining formatting
+        var message = value.Stringify();
+        message = StringFormatDecoder.RemoveFormatting(message);
+
+        OutputControl(message, null);
+    }
+
+    public static MsgSound? CreateSoundMessage(DreamValue value, DreamResourceManager resourceManager) {
+        // BYOND plays a sound file output on its own as if it were sound(file)
+        if (value.TryGetValueAsDreamResource(out var rawResource) && IsSoundFile(rawResource.ResourcePath)) {
+            return new MsgSound {
+                ResourceId = rawResource.Id,
+                Format = GetSoundFormat(rawResource.ResourcePath!),
+                SoundData = new SoundData {
+                    File = rawResource.ResourcePath!,
+                    Volume = DefaultSoundVolume
+                }
+            };
+        }
+
         if (value.TryGetValueAsDreamObject<DreamObjectSound>(out var sound)) {
             var msg = new MsgSound {
                 SoundData = new SoundData {
@@ -279,7 +305,7 @@ public sealed partial class DreamConnection {
             var file = sound.File;
             if (!file.TryGetValueAsDreamResource(out var soundResource)) {
                 if (file.TryGetValueAsString(out var soundPath)) {
-                    soundResource = _resourceManager.LoadResource(soundPath);
+                    soundResource = resourceManager.LoadResource(soundPath);
                 } else if (!file.IsNull) {
                     throw new ArgumentException($"Cannot output {value}", nameof(value));
                 }
@@ -287,26 +313,29 @@ public sealed partial class DreamConnection {
 
             msg.ResourceId = soundResource?.Id;
             var resourcePath = soundResource?.ResourcePath;
-            if (resourcePath != null) {
-                if (resourcePath.EndsWith(".ogg"))
-                    msg.Format = MsgSound.FormatType.Ogg;
-                else if (resourcePath.EndsWith(".wav"))
-                    msg.Format = MsgSound.FormatType.Wav;
-                else
-                    throw new Exception($"Sound {resourcePath} is not a supported file type");
-            }
+            if (resourcePath != null)
+                msg.Format = GetSoundFormat(resourcePath);
 
             msg.SoundData.File = resourcePath ?? string.Empty;
-
-            Session?.Channel.SendMessage(msg);
-            return;
+            return msg;
         }
 
-        // Prune any remaining formatting
-        var message = value.Stringify();
-        message = StringFormatDecoder.RemoveFormatting(message);
+        return null;
+    }
 
-        OutputControl(message, null);
+    private const ushort DefaultSoundVolume = 100;
+
+    private static bool IsSoundFile(string? resourcePath) {
+        return resourcePath != null && (resourcePath.EndsWith(".ogg") || resourcePath.EndsWith(".wav"));
+    }
+
+    private static MsgSound.FormatType GetSoundFormat(string resourcePath) {
+        if (resourcePath.EndsWith(".ogg"))
+            return MsgSound.FormatType.Ogg;
+        if (resourcePath.EndsWith(".wav"))
+            return MsgSound.FormatType.Wav;
+
+        throw new Exception($"Sound {resourcePath} is not a supported file type");
     }
 
     public void OutputControl(string message, string? control) {
