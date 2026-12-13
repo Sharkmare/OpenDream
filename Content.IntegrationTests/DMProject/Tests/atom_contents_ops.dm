@@ -27,6 +27,10 @@
 	ASSERT((locate(/obj/contents_probe) in probe_turf) == first)
 	ASSERT((locate(/obj/contents_probe/special) in probe_turf) == second)
 	ASSERT((locate("\ref[second]") in probe_turf) == second)
+	ASSERT((locate(elsewhere) in probe_turf) == first)
+	ASSERT((locate(second) in probe_turf) == second)
+	ASSERT((locate(second) in first) == null)
+	ASSERT((locate(elsewhere) in first) == inside)
 	ASSERT(isnull(locate("\ref[inside]") in probe_turf))
 
 	ASSERT(inside in first)

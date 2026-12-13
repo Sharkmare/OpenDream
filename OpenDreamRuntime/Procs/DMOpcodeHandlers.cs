@@ -2329,6 +2329,12 @@ namespace OpenDreamRuntime.Procs {
             return ProcStatus.Continue;
         }
 
+        // locate(object) in a list searches by the object's type, as BYOND does
+        private static bool TryGetObjectType(DreamValue value, [NotNullWhen(true)] out TreeEntry? type) {
+            type = value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null ? dreamObject.ObjectDefinition.TreeEntry : null;
+            return type != null;
+        }
+
         public static ProcStatus Locate(DMProcState state) {
             using var containerStack = state.Pop();
             if (!containerStack.TryGetValueAsDreamObject(out var container)) {
@@ -2372,7 +2378,7 @@ namespace OpenDreamRuntime.Procs {
                 } else {
                     state.Push(refValue);
                 }
-            } else if (value.TryGetValueAsType(out var ancestor)) {
+            } else if (value.TryGetValueAsType(out var ancestor) || TryGetObjectType(value, out ancestor)) {
                 var atomContents = isAtomContainer ? SnapshotAtomContents(container) : null;
                 if (containerList == null && atomContents == null) {
                     state.Push(DreamValue.Null);
