@@ -6,15 +6,24 @@ using Robust.Shared.Map;
 namespace OpenDreamRuntime.Objects.Types;
 
 public sealed class DreamObjectImage : DreamObject {
-    public EntityUid Entity = EntityUid.Invalid;
-    public readonly DMISpriteComponent? SpriteComponent;
-    private DreamObject? _loc;
-    private DreamList _overlays;
-    private DreamList _underlays;
-    private readonly DreamList _visContents;
-    private readonly DreamList _filters;
+    /// <summary>The image's entity, created on first use; a /mutable_appearance never has one</summary>
+    public EntityUid Entity => HasEntity || IsMutableAppearance ? _entity : CreateEntity();
+    public bool HasEntity => _entity.IsValid();
+    public DMISpriteComponent? SpriteComponent { get; private set; }
+    public ImmutableAppearance Appearance { get; private set; }
     public readonly bool IsMutableAppearance;
-    public MutableAppearance? MutableAppearance;
+    private EntityUid _entity = EntityUid.Invalid;
+    private DreamObject? _loc;
+    private DreamList? _overlays;
+    private DreamList? _underlays;
+    private DreamList? _visContents;
+    private DreamList? _filters;
+
+    // /mutable_appearance.overlays and /mutable_appearance.underlays are normal lists
+    private DreamList Overlays => _overlays ??= IsMutableAppearance ? ObjectTree.CreateList() : new DreamOverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, false);
+    private DreamList Underlays => _underlays ??= IsMutableAppearance ? ObjectTree.CreateList() : new DreamOverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
+    private DreamList VisContents => _visContents ??= IsMutableAppearance ? ObjectTree.CreateList() : new DreamVisContentsList(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
+    private DreamList Filters => _filters ??= IsMutableAppearance ? ObjectTree.CreateList() : new DreamFilterList(ObjectTree.List.ObjectDefinition, this);
 
     /// <summary>
     /// All the args in /image/New() after "icon" and "loc", in their correct order
@@ -28,24 +37,23 @@ public sealed class DreamObjectImage : DreamObject {
     };
 
     public DreamObjectImage(DreamObjectDefinition objectDefinition) : base(objectDefinition) {
-        if (objectDefinition.IsSubtypeOf(ObjectTree.MutableAppearance)) {
-            // /mutable_appearance.overlays and /mutable_appearance.underlays are normal lists
-            _overlays = ObjectTree.CreateList();
-            _underlays = ObjectTree.CreateList();
-            _visContents = ObjectTree.CreateList();
-            _filters = ObjectTree.CreateList();
-            IsMutableAppearance = true;
-        } else {
-            _overlays = new DreamOverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, false);
-            _underlays = new DreamOverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
-            _visContents = new DreamVisContentsList(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
-            _filters = new DreamFilterList(ObjectTree.List.ObjectDefinition, this);
-            IsMutableAppearance = false;
-            Entity = EntityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace)); //spawning an entity in nullspace means it never actually gets sent to any clients until it's placed on the map, or it gets a PVS override
-            SpriteComponent = EntityManager.AddComponent<DMISpriteComponent>(Entity);
-        }
+        IsMutableAppearance = objectDefinition.IsSubtypeOf(ObjectTree.MutableAppearance);
+        Appearance = AtomManager.GetImmutableAppearanceFromDefinition(ObjectDefinition)
+                     ?? new ImmutableAppearance(AtomManager.GetAppearanceFromDefinition(ObjectDefinition), null);
+    }
 
-        AtomManager.SetAtomAppearance(this, AtomManager.GetAppearanceFromDefinition(ObjectDefinition));
+    public void SetAppearance(ImmutableAppearance appearance, bool dirty = true) {
+        Appearance = appearance;
+        if (HasEntity)
+            AtomManager.SetSpriteAppearance(new(_entity, SpriteComponent!), appearance, dirty);
+    }
+
+    private EntityUid CreateEntity() {
+        //spawning an entity in nullspace means it never actually gets sent to any clients until it's placed on the map, or it gets a PVS override
+        _entity = EntityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace));
+        SpriteComponent = EntityManager.AddComponent<DMISpriteComponent>(_entity);
+        AtomManager.SetSpriteAppearance(new(_entity, SpriteComponent), Appearance, dirty: true);
+        return _entity;
     }
 
     public override void Initialize(DreamProcArguments args) {
@@ -54,7 +62,7 @@ public sealed class DreamObjectImage : DreamObject {
         DreamValue icon = args.GetArgument(0);
         if (icon.IsNull || !AtomManager.TryCreateAppearanceFrom(icon, out var mutableAppearance)) {
             // Use a default appearance, but log a warning about it if icon wasn't null
-            mutableAppearance = IsMutableAppearance ? MutableAppearance! : AtomManager.MustGetAppearance(this).ToMutable(); //object def appearance is created in the constructor
+            mutableAppearance = Appearance.ToMutable(); //object def appearance is created in the constructor
             if (!icon.IsNull)
                 Logger.GetSawmill("opendream.image")
                     .Warning($"Attempted to create an /image from {icon}. This is invalid and a default image was created instead.");
@@ -93,27 +101,24 @@ public sealed class DreamObjectImage : DreamObject {
                 return true;
             }
             case "overlays":
-                _overlays.IncRef();
-                value = new(_overlays);
+                Overlays.IncRef();
+                value = new(Overlays);
                 return true;
             case "underlays":
-                _underlays.IncRef();
-                value = new(_underlays);
+                Underlays.IncRef();
+                value = new(Underlays);
                 return true;
             case "vis_contents":
-                _visContents.IncRef();
-                value = new(_visContents);
+                VisContents.IncRef();
+                value = new(VisContents);
                 return true;
             case "filters":
-                _filters.IncRef();
-                value = new(_filters);
+                Filters.IncRef();
+                value = new(Filters);
                 return true;
             default: {
                 if (AtomManager.IsValidAppearanceVar(varName)) {
-                    if (IsMutableAppearance)
-                        value = AtomManager.GetAppearanceVar(MutableAppearance!, varName);
-                    else
-                        value = AtomManager.GetAppearanceVar(AtomManager.MustGetAppearance(this), varName);
+                    value = AtomManager.GetAppearanceVar(Appearance, varName);
 
                     return true;
                 } else {
@@ -148,30 +153,30 @@ public sealed class DreamObjectImage : DreamObject {
                 // Otherwise it attempts to create an appearance and creates a new (normal) list with that appearance
                 if (ObjectDefinition.IsSubtypeOf(ObjectTree.MutableAppearance)) {
                     if (valueList != null) {
-                        _overlays.DecRef();
+                        _overlays?.DecRef();
                         _overlays = (DreamList)valueList.CreateCopy();
                     } else {
                         var overlay = DreamOverlaysList.CreateOverlayAppearance(AtomManager, value, AtomManager.MustGetAppearance(this).Icon);
                         if (overlay == null)
                             return;
 
-                        _overlays.Cut();
-                        _overlays.Add(new(overlay));
+                        Overlays.Cut();
+                        Overlays.Add(new(overlay));
                         overlay.Dispose();
                     }
 
                     return;
                 }
 
-                _overlays.Cut();
+                Overlays.Cut();
 
                 if (valueList != null) {
                     // TODO: This should postpone UpdateAppearance until after everything is added
                     foreach (DreamValue overlayValue in valueList.Enumerate()) {
-                        _overlays.Add(overlayValue);
+                        Overlays.Add(overlayValue);
                     }
                 } else if (!value.IsNull) {
-                    _overlays.Add(value);
+                    Overlays.Add(value);
                 }
 
                 break;
@@ -182,30 +187,30 @@ public sealed class DreamObjectImage : DreamObject {
                 // See the comment in the overlays setter for info on this
                 if (ObjectDefinition.IsSubtypeOf(ObjectTree.MutableAppearance)) {
                     if (valueList != null) {
-                        _underlays.DecRef();
+                        _underlays?.DecRef();
                         _underlays = (DreamList)valueList.CreateCopy();
                     } else {
                         var underlay = DreamOverlaysList.CreateOverlayAppearance(AtomManager, value, AtomManager.MustGetAppearance(this).Icon);
                         if (underlay == null)
                             return;
 
-                        _underlays.Cut();
-                        _underlays.Add(new(underlay));
+                        Underlays.Cut();
+                        Underlays.Add(new(underlay));
                         underlay.Dispose();
                     }
 
                     return;
                 }
 
-                _underlays.Cut();
+                Underlays.Cut();
 
                 if (valueList != null) {
                     // TODO: This should postpone UpdateAppearance until after everything is added
                     foreach (DreamValue underlayValue in valueList.Enumerate()) {
-                        _underlays.Add(underlayValue);
+                        Underlays.Add(underlayValue);
                     }
                 } else if (!value.IsNull) {
-                    _underlays.Add(value);
+                    Underlays.Add(value);
                 }
 
                 break;
@@ -213,15 +218,15 @@ public sealed class DreamObjectImage : DreamObject {
             case "vis_contents": {
                 value.TryGetValueAsDreamList(out var valueList);
 
-                _visContents.Cut();
+                VisContents.Cut();
 
                 if (valueList != null) {
                     // TODO: This should postpone UpdateAppearance until after everything is added
                     foreach (DreamValue visContentValue in valueList.Enumerate()) {
-                        _visContents.Add(visContentValue);
+                        VisContents.Add(visContentValue);
                     }
                 } else if (!value.IsNull) {
-                    _visContents.Add(value);
+                    VisContents.Add(value);
                 }
 
                 break;
@@ -229,7 +234,7 @@ public sealed class DreamObjectImage : DreamObject {
             case "filters": {
                 value.TryGetValueAsDreamList(out var valueList);
 
-                _filters.Cut();
+                Filters.Cut();
 
                 // filters = list("type"=...) or list(filter(...), filter(...))
                 if (valueList != null) { // filters = list("type"=...)
@@ -240,7 +245,7 @@ public sealed class DreamObjectImage : DreamObject {
                         if (filterObject == null) // list() with invalid "type" is ignored
                             break;
 
-                        _filters.Add(new(filterObject));
+                        Filters.Add(new(filterObject));
                         filterObject.DecRef();
                     } else { // It's a list of filters
                         foreach (var filter in valueList.Enumerate()) {
@@ -253,25 +258,25 @@ public sealed class DreamObjectImage : DreamObject {
                                     continue;
                             }
 
-                            _filters.Add(new(filterObject));
+                            Filters.Add(new(filterObject));
                             filterObject.DecRef();
                         }
                     }
                 } else if (!value.IsNull) {
-                    _filters.Add(value);
+                    Filters.Add(value);
                 }
 
                 break;
             }
             case "override": {
-                using var mutableAppearance = IsMutableAppearance ? MutableAppearance! : AtomManager.MustGetAppearance(this).ToMutable();
+                using var mutableAppearance = Appearance.ToMutable();
                 mutableAppearance.Override = value.IsTruthy();
                 AtomManager.SetAtomAppearance(this, mutableAppearance);
                 break;
             }
             default:
                 if (AtomManager.IsValidAppearanceVar(varName)) {
-                    using var mutableAppearance = IsMutableAppearance ? MutableAppearance! : AtomManager.MustGetAppearance(this).ToMutable();
+                    using var mutableAppearance = Appearance.ToMutable();
                     AtomManager.SetAppearanceVar(mutableAppearance, varName, value);
                     AtomManager.SetAtomAppearance(this, mutableAppearance);
                     break;
@@ -287,15 +292,14 @@ public sealed class DreamObjectImage : DreamObject {
     }
 
     protected override void HandleDeletion() {
-        if (Entity != EntityUid.Invalid) {
-            EntityManager.DeleteEntity(Entity);
+        if (HasEntity) {
+            EntityManager.DeleteEntity(_entity);
         }
 
-        MutableAppearance?.Dispose();
-        _overlays.DecRef();
-        _underlays.DecRef();
-        _visContents.DecRef();
-        _filters.DecRef();
+        _overlays?.DecRef();
+        _underlays?.DecRef();
+        _visContents?.DecRef();
+        _filters?.DecRef();
         base.HandleDeletion();
     }
 }
