@@ -35,6 +35,7 @@ public class DreamObjectMovable : DreamObjectAtom {
     public IReadOnlyList<DreamObjectMovable> ContentsInOrder => (IReadOnlyList<DreamObjectMovable>?)_children ?? Array.Empty<DreamObjectMovable>();
 
     private EntityUid _entity;
+    private TileBounds? _tileBounds;
     private List<DreamObjectMovable>? _children;
     private MovableContentsList? _contents;
     private string? _screenLoc;
@@ -77,6 +78,11 @@ public class DreamObjectMovable : DreamObjectAtom {
         if (HasEntity)
             SetEntityMetaData();
 
+        foreach (var boundVar in BoundVarNames) {
+            if (ObjectDefinition.Variables.TryGetValue(boundVar, out var boundValue) && !boundValue.IsNull)
+                SetBound(boundVar, boundValue);
+        }
+
         args.GetArgument(0).TryGetValueAsDreamObject<DreamObjectAtom>(out var loc);
         SetLoc(loc); //loc is set before /New() is ever called
     }
@@ -118,9 +124,17 @@ public class DreamObjectMovable : DreamObjectAtom {
                 Loc?.IncRef();
                 value = new(Loc);
                 return true;
+            case "bound_x":
+                value = new(_tileBounds?.X ?? 0);
+                return true;
+            case "bound_y":
+                value = new(_tileBounds?.Y ?? 0);
+                return true;
             case "bound_width":
+                value = new(_tileBounds?.Width ?? DreamManager.WorldInstance.IconSize);
+                return true;
             case "bound_height":
-                value = new(DreamManager.WorldInstance.IconSize); // TODO: Custom bounds support
+                value = new(_tileBounds?.Height ?? DreamManager.WorldInstance.IconSize);
                 return true;
             case "screen_loc":
                 value = (ScreenLoc != null) ? new(ScreenLoc) : DreamValue.Null;
@@ -131,9 +145,13 @@ public class DreamObjectMovable : DreamObjectAtom {
                 value = new(_contents);
                 return true;
             case "locs":
-                // TODO: Unimplemented; just returns a list containing src.loc
                 DreamList locs = ObjectTree.CreateList();
-                locs.Add(new(Loc));
+                if (Loc is DreamObjectTurf locTurf) {
+                    foreach (var coveredTurf in GetCoveredTurfs(locTurf))
+                        locs.Add(new(coveredTurf));
+                } else if (Loc != null) {
+                    locs.Add(new(Loc));
+                }
 
                 value = new DreamValue(locs);
                 return true;
@@ -194,6 +212,13 @@ public class DreamObjectMovable : DreamObjectAtom {
 
                 Particles = particles;
                 break;
+            case "bound_x":
+            case "bound_y":
+            case "bound_width":
+            case "bound_height":
+                SetBound(varName, value);
+                UpdateCoveredTurfs();
+                break;
             default:
                 base.SetVar(varName, value);
                 break;
@@ -232,6 +257,9 @@ public class DreamObjectMovable : DreamObjectAtom {
             default:
                 throw new ArgumentException($"Invalid loc {loc}");
         }
+
+        if (_tileBounds != null)
+            UpdateCoveredTurfs();
 
         if (HasEntity)
             PlaceEntity(target);
@@ -282,6 +310,79 @@ public class DreamObjectMovable : DreamObjectAtom {
                 break;
         }
     }
+
+    private void SetBound(string varName, DreamValue value) {
+        int iconSize = DreamManager.WorldInstance.IconSize;
+        int pixels = value.TryGetValueAsFloat(out var number) ? (int)MathF.Floor(number) : 0;
+
+        _tileBounds ??= new TileBounds(iconSize);
+        switch (varName) {
+            case "bound_x": _tileBounds.X = pixels; break;
+            case "bound_y": _tileBounds.Y = pixels; break;
+            case "bound_width": _tileBounds.Width = pixels; break;
+            case "bound_height": _tileBounds.Height = pixels; break;
+        }
+
+        if (_tileBounds.IsSingleTile(iconSize) && _tileBounds.Covered == null)
+            _tileBounds = null;
+    }
+
+    /// <summary>The turfs these bounds overlap when standing on <paramref name="origin"/>, bottom row first, clipped to the map</summary>
+    private IEnumerable<DreamObjectTurf> GetCoveredTurfs(DreamObjectTurf origin) {
+        if (_tileBounds == null) {
+            yield return origin;
+            yield break;
+        }
+
+        int iconSize = DreamManager.WorldInstance.IconSize;
+        int width = Math.Max(_tileBounds.Width, 1);
+        int height = Math.Max(_tileBounds.Height, 1);
+        int left = origin.X + FloorDiv(_tileBounds.X, iconSize);
+        int right = origin.X + FloorDiv(_tileBounds.X + width - 1, iconSize);
+        int bottom = origin.Y + FloorDiv(_tileBounds.Y, iconSize);
+        int top = origin.Y + FloorDiv(_tileBounds.Y + height - 1, iconSize);
+
+        for (int y = bottom; y <= top; y++) {
+            for (int x = left; x <= right; x++) {
+                if (DreamMapManager.TryGetTurfAt((x, y), origin.Z, out var turf))
+                    yield return turf;
+            }
+        }
+    }
+
+    private static int FloorDiv(int dividend, int divisor) => (int)MathF.Floor(dividend / (float)divisor);
+
+    private void UpdateCoveredTurfs() {
+        if (_tileBounds?.Covered is { } previous) {
+            foreach (var turf in previous)
+                turf.Cell.Overlapping?.Remove(this);
+
+            _tileBounds.Covered = null;
+        }
+
+        if (_tileBounds?.IsSingleTile(DreamManager.WorldInstance.IconSize) == true)
+            _tileBounds = null;
+        if (_tileBounds == null || Loc is not DreamObjectTurf locTurf || TransformSystem == null)
+            return;
+
+        foreach (var turf in GetCoveredTurfs(locTurf)) {
+            if (turf == locTurf)
+                continue;
+
+            (turf.Cell.Overlapping ??= new List<DreamObjectMovable>(1)).Add(this);
+            (_tileBounds.Covered ??= new List<DreamObjectTurf>(1)).Add(turf);
+        }
+    }
+
+    private sealed class TileBounds(int iconSize) {
+        public int X, Y;
+        public int Width = iconSize, Height = iconSize;
+        public List<DreamObjectTurf>? Covered;
+
+        public bool IsSingleTile(int iconSize) => X == 0 && Y == 0 && Width == iconSize && Height == iconSize;
+    }
+
+    private static readonly string[] BoundVarNames = ["bound_x", "bound_y", "bound_width", "bound_height"];
 
     private void AddChild(DreamObjectMovable child) => (_children ??= new List<DreamObjectMovable>(1)).Add(child);
 

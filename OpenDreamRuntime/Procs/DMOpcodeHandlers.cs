@@ -124,10 +124,10 @@ namespace OpenDreamRuntime.Procs {
         private static DreamValue[]? SnapshotAtomContents(DreamObject dreamObject) {
             switch (dreamObject) {
                 case DreamObjectTurf turf: {
-                    var movables = turf.Cell.Movables;
-                    var values = new DreamValue[movables.Count];
+                    var cell = turf.Cell;
+                    var values = new DreamValue[cell.ContentsCount];
                     for (int i = 0; i < values.Length; i++)
-                        values[i] = new DreamValue(movables[i]);
+                        values[i] = new DreamValue(cell.GetContent(i));
                     return values;
                 }
                 case DreamObjectMovable movable: {
@@ -142,8 +142,16 @@ namespace OpenDreamRuntime.Procs {
             }
         }
 
-        private static bool IsInAtomContents(DreamObject container, DreamValue value) =>
-            container is DreamObjectTurf or DreamObjectMovable && value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) && movable.Loc == container;
+        private static bool IsInAtomContents(DreamObject container, DreamValue value) {
+            if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+                return false;
+
+            return container switch {
+                DreamObjectTurf turf => turf.Cell.Contains(movable),
+                DreamObjectMovable => movable.Loc == container,
+                _ => false
+            };
+        }
 
         private static IDreamValueEnumerator GetContentsEnumerator(AtomManager atomManager, DreamValue value, TreeEntry? filterType) {
             if (!value.TryGetValueAsIDreamList(out var list)) {

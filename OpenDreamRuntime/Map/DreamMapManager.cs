@@ -547,6 +547,17 @@ public interface IDreamMapManager {
         public readonly DreamObjectTurf Turf;
         public readonly List<DreamObjectMovable> Movables = new();
 
+        /// <summary>Movables on another turf whose bounds cover this one, listed in contents after <see cref="Movables"/></summary>
+        public List<DreamObjectMovable>? Overlapping;
+
+        public int ContentsCount => Movables.Count + (Overlapping?.Count ?? 0);
+
+        public DreamObjectMovable GetContent(int index) =>
+            index < Movables.Count ? Movables[index] : Overlapping![index - Movables.Count];
+
+        public bool Contains(DreamObjectMovable movable) =>
+            movable.Loc == Turf || Overlapping?.Contains(movable) == true;
+
         private DreamObjectArea _area;
 
         public Cell(DreamObjectArea area, DreamObjectTurf turf) {

@@ -1537,10 +1537,10 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
     public override DreamValue GetElement(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var index))
             throw new DMException($"Invalid index into turf contents list: {key}");
-        if (index < 1 || index > Cell.Movables.Count)
+        if (index < 1 || index > Cell.ContentsCount)
             throw new DMException($"Out of bounds index on turf contents list: {index}");
 
-        var value = Cell.Movables[index - 1];
+        var value = Cell.GetContent(index - 1);
         value.IncRef();
         return new DreamValue(value);
     }
@@ -1550,8 +1550,8 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
     }
 
     public override IEnumerable<DreamValue> Enumerate() {
-        foreach (var movable in Cell.Movables)
-            yield return new(movable);
+        for (int i = 0; i < Cell.ContentsCount; i++)
+            yield return new(Cell.GetContent(i));
     }
 
     public override void Set(DreamValue key, DreamValue value, bool allowGrowth = false) {
@@ -1575,7 +1575,7 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
     }
 
     public override int GetLength() {
-        return Cell.Movables.Count;
+        return Cell.ContentsCount;
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
@@ -1586,7 +1586,7 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var dreamObject))
             return false;
 
-        return dreamObject.Loc == turf;
+        return Cell.Contains(dreamObject);
     }
 }
 
