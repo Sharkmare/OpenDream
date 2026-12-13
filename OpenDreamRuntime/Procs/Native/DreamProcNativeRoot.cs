@@ -1129,15 +1129,12 @@ internal static class DreamProcNativeRoot {
         DreamValue value = bundle.GetArgument(0, "Val");
         DreamValue type = bundle.GetArgument(1, "Type");
 
-        if (value.TryGetValueAsType(out var valueType)) {
-            if (type.TryGetValueAsType(out var ancestor)) {
-                return new DreamValue(valueType.ObjectDefinition.IsSubtypeOf(ancestor) ? 1 : 0);
-            } else {
-                return new DreamValue(1);
-            }
-        }
+        if (!value.TryGetValueAsType(out var valueType))
+            return new DreamValue(0);
+        if (bundle.Arguments.Length < 2)
+            return new DreamValue(1);
 
-        return new DreamValue(0);
+        return new DreamValue(type.TryGetValueAsType(out var ancestor) && valueType.ObjectDefinition.IsSubtypeOf(ancestor) ? 1 : 0);
     }
 
     [DreamProc("istext")]
