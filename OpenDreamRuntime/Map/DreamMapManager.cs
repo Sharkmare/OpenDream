@@ -331,7 +331,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                             deleteCell.Turf.DecRef();
                             deleteCell.Turf.Delete();
                             _mapSystem.SetTile(existingLevel.Grid, new Vector2i(x, y), Tile.Empty);
-                            foreach (var movableToDelete in deleteCell.Movables) {
+                            foreach (var movableToDelete in deleteCell.Movables.ToArray()) {
                                 movableToDelete.DecRef();
                                 movableToDelete.Delete();
                             }

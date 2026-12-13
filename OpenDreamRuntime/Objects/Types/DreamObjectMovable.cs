@@ -7,18 +7,36 @@ namespace OpenDreamRuntime.Objects.Types;
 
 [Virtual]
 public class DreamObjectMovable : DreamObjectAtom {
-    public EntityUid Entity;
-    public readonly DMISpriteComponent SpriteComponent;
+    /// <summary>The entity that shows this movable to clients, created the first time something asks for it</summary>
+    public EntityUid Entity => HasEntity ? _entity : CreateEntity();
+    public bool HasEntity => _entity.IsValid();
+    public DMISpriteComponent? SpriteComponent { get; private set; }
+    public ImmutableAppearance? Appearance { get; private set; }
     public DreamObjectAtom? Loc;
 
-    // TODO: Cache this shit. GetWorldPosition is slow.
-    public Vector2i Position => (Vector2i?)TransformSystem?.GetWorldPosition(_transformComponent) ?? (0, 0);
+    public Vector2i Position => Loc switch {
+        DreamObjectTurf turf => (turf.X, turf.Y),
+        DreamObjectMovable movable => movable.Position,
+        DreamObjectArea area when FindAreaTurf(area) is { } turf => (turf.X, turf.Y),
+        _ => (0, 0)
+    };
+
     public int X => Position.X;
     public int Y => Position.Y;
-    public int Z => (int)_transformComponent.MapID;
 
-    private readonly TransformComponent _transformComponent;
-    private readonly MovableContentsList _contents;
+    public int Z => Loc switch {
+        DreamObjectTurf turf => turf.Z,
+        DreamObjectMovable movable => movable.Z,
+        DreamObjectArea area when FindAreaTurf(area) is { } turf => turf.Z,
+        _ => 0
+    };
+
+    /// <summary>The movables whose loc is this one, in the order they arrived</summary>
+    public IReadOnlyList<DreamObjectMovable> ContentsInOrder => (IReadOnlyList<DreamObjectMovable>?)_children ?? Array.Empty<DreamObjectMovable>();
+
+    private EntityUid _entity;
+    private List<DreamObjectMovable>? _children;
+    private MovableContentsList? _contents;
     private string? _screenLoc;
 
     private string? ScreenLoc {
@@ -47,12 +65,7 @@ public class DreamObjectMovable : DreamObjectAtom {
     }
 
     public DreamObjectMovable(DreamObjectDefinition objectDefinition) : base(objectDefinition) {
-        Entity = AtomManager.CreateMovableEntity(this);
-        SpriteComponent = EntityManager.GetComponent<DMISpriteComponent>(Entity);
-        AtomManager.SetSpriteAppearance((Entity, SpriteComponent), AtomManager.GetAppearanceFromDefinition(ObjectDefinition));
-
-        _transformComponent = EntityManager.GetComponent<TransformComponent>(Entity);
-        _contents = new MovableContentsList(ObjectTree.List.ObjectDefinition, this, _transformComponent);
+        Appearance = AtomManager.GetImmutableAppearanceFromDefinition(ObjectDefinition);
     }
 
     public override void Initialize(DreamProcArguments args) {
@@ -61,10 +74,8 @@ public class DreamObjectMovable : DreamObjectAtom {
         ObjectDefinition.Variables["screen_loc"].TryGetValueAsString(out var screenLoc);
         ScreenLoc = screenLoc;
 
-        if (EntityManager.TryGetComponent(Entity, out MetaDataComponent? metaData)) {
-            MetaDataSystem?.SetEntityName(Entity, GetDisplayName(), metaData);
-            MetaDataSystem?.SetEntityDescription(Entity, GetRTEntityDesc(), metaData);
-        }
+        if (HasEntity)
+            SetEntityMetaData();
 
         args.GetArgument(0).TryGetValueAsDreamObject<DreamObjectAtom>(out var loc);
         SetLoc(loc); //loc is set before /New() is ever called
@@ -74,11 +85,22 @@ public class DreamObjectMovable : DreamObjectAtom {
         SetLoc(null);
         WalkManager.StopWalks(this);
         Particles = null;
-        AtomManager.DeleteMovableEntity(this);
+        if (HasEntity)
+            AtomManager.DeleteMovableEntity(this);
 
-        _contents.DecRef();
-        _contents.Delete();
+        if (_contents != null) {
+            _contents.DecRef();
+            _contents.Delete();
+        }
+
         base.HandleDeletion();
+    }
+
+    /// <summary>Stores a new appearance, and shows it to clients if this movable has an entity</summary>
+    public void SetAppearance(ImmutableAppearance appearance, bool dirty = true) {
+        Appearance = appearance;
+        if (HasEntity)
+            AtomManager.SetSpriteAppearance((_entity, SpriteComponent!), appearance, dirty);
     }
 
     protected override bool TryGetVar(string varName, out DreamValue value) {
@@ -104,6 +126,7 @@ public class DreamObjectMovable : DreamObjectAtom {
                 value = (ScreenLoc != null) ? new(ScreenLoc) : DreamValue.Null;
                 return true;
             case "contents":
+                _contents ??= new MovableContentsList(ObjectTree.List.ObjectDefinition, this);
                 _contents.IncRef();
                 value = new(_contents);
                 return true;
@@ -147,12 +170,15 @@ public class DreamObjectMovable : DreamObjectAtom {
             case "desc": {
                 base.SetVar(varName, value); // Let DreamObjectAtom do its own name/desc handling
 
+                if (!HasEntity)
+                    break;
+
                 if (varName == "name") {
-                    MetaDataSystem?.SetEntityName(Entity, GetDisplayName());
+                    MetaDataSystem?.SetEntityName(_entity, GetDisplayName());
                 } else {
                     value.TryGetValueAsString(out string? valueStr);
 
-                    MetaDataSystem?.SetEntityDescription(Entity, valueStr ?? string.Empty);
+                    MetaDataSystem?.SetEntityDescription(_entity, valueStr ?? string.Empty);
                 }
 
                 break;
@@ -175,64 +201,111 @@ public class DreamObjectMovable : DreamObjectAtom {
 
     public void SetLoc(DreamObjectAtom? loc) {
         var oldLoc = Loc;
+        var oldTurf = oldLoc is DreamObjectArea oldArea ? FindAreaTurf(oldArea) : oldLoc as DreamObjectTurf;
 
         loc?.IncRef();
         Loc?.DecRef();
+        (oldLoc as DreamObjectMovable)?.RemoveChild(this);
         Loc = loc;
+        (loc as DreamObjectMovable)?.AddChild(this);
         if (TransformSystem == null)
             return;
 
-        if (DreamMapManager.TryGetCellAt(Position, Z, out var oldMapCell))
-            oldMapCell.Movables.Remove(this);
+        oldTurf?.Cell.Movables.Remove(this);
 
-        if (loc is DreamObjectArea area) { // Puts the atom on the area's first turf
-            loc = null; // Nullspace if we can't find a turf
-
-            // We don't actually keep track of area turfs currently
-            // So do the classic BYOND trick of looping through every turf and checking its area :)
-            // TODO: Remove this monstrosity
-            for (int z = 1; z <= DreamMapManager.Levels; z++) {
-                for (int x = 1; x <= DreamMapManager.Size.X; x++) {
-                    for (int y = 1; y <= DreamMapManager.Size.Y; y++) {
-                        if (!DreamMapManager.TryGetCellAt((x, y), z, out var cell))
-                            continue;
-
-                        if (cell.Area == area) {
-                            loc = cell.Turf;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        switch (loc) {
+        var target = loc is DreamObjectArea area ? FindAreaTurf(area) : loc;
+        switch (target) {
             case DreamObjectTurf turf:
-                TransformSystem.SetParent(Entity, DreamMapManager.GetZLevelEntity(turf.Z));
-                TransformSystem.SetWorldPosition(Entity, new Vector2(turf.X, turf.Y));
-
                 turf.Cell.Movables.Add(this);
                 if (oldLoc is null)
                     IncRef();
                 break;
-            case DreamObjectMovable movable:
-                TransformSystem.SetParent(Entity, movable.Entity);
-                TransformSystem.SetLocalPosition(Entity, Vector2.Zero);
+            case DreamObjectMovable:
                 if (oldLoc is null)
                     IncRef();
                 break;
             case null:
-                TransformSystem.SetParent(Entity, MapManager.GetMapOrInvalid(MapId.Nullspace));
                 if (oldLoc is not null)
                     DecRef();
                 break;
             default:
                 throw new ArgumentException($"Invalid loc {loc}");
         }
+
+        if (HasEntity)
+            PlaceEntity(target);
+        else if (target is DreamObjectTurf or DreamObjectMob)
+            CreateEntity();
+    }
+
+    private EntityUid CreateEntity() {
+        _entity = AtomManager.CreateMovableEntity(this);
+        SpriteComponent = EntityManager.GetComponent<DMISpriteComponent>(_entity);
+        if (Appearance != null)
+            AtomManager.SetSpriteAppearance((_entity, SpriteComponent), Appearance, dirty: true);
+        if (!string.IsNullOrEmpty(_screenLoc))
+            AtomManager.SetMovableScreenLoc(this, new ScreenLocation(_screenLoc));
+
+        SetEntityMetaData();
+        PlaceEntity(Loc is DreamObjectArea area ? FindAreaTurf(area) : Loc);
+        OnEntityCreated();
+        return _entity;
+    }
+
+    /// <summary>Lets a subtype attach its own components once the entity exists</summary>
+    protected virtual void OnEntityCreated() { }
+
+    private void SetEntityMetaData() {
+        if (!EntityManager.TryGetComponent(_entity, out MetaDataComponent? metaData))
+            return;
+
+        MetaDataSystem?.SetEntityName(_entity, GetDisplayName(), metaData);
+        MetaDataSystem?.SetEntityDescription(_entity, GetRTEntityDesc(), metaData);
+    }
+
+    private void PlaceEntity(DreamObjectAtom? target) {
+        if (TransformSystem == null)
+            return;
+
+        switch (target) {
+            case DreamObjectTurf turf:
+                TransformSystem.SetParent(_entity, DreamMapManager.GetZLevelEntity(turf.Z));
+                TransformSystem.SetWorldPosition(_entity, new Vector2(turf.X, turf.Y));
+                break;
+            case DreamObjectMovable movable:
+                TransformSystem.SetParent(_entity, movable.Entity);
+                TransformSystem.SetLocalPosition(_entity, Vector2.Zero);
+                break;
+            default:
+                TransformSystem.SetParent(_entity, MapManager.GetMapOrInvalid(MapId.Nullspace));
+                break;
+        }
+    }
+
+    private void AddChild(DreamObjectMovable child) => (_children ??= new List<DreamObjectMovable>(1)).Add(child);
+
+    private void RemoveChild(DreamObjectMovable child) {
+        if (_children == null || !_children.Remove(child))
+            return;
+        if (_children.Count == 0)
+            _children = null;
+    }
+
+    private DreamObjectTurf? FindAreaTurf(DreamObjectArea area) {
+        DreamObjectTurf? first = null;
+        foreach (var turf in area.Turfs) {
+            if (first == null || (turf.Z, turf.X, turf.Y).CompareTo((first.Z, first.X, first.Y)) < 0)
+                first = turf;
+        }
+
+        return first;
     }
 
     private void SetScreenLoc(string? screenLoc) {
         _screenLoc = screenLoc;
+        if (string.IsNullOrEmpty(screenLoc) && !HasEntity)
+            return;
+
         AtomManager.SetMovableScreenLoc(this, !string.IsNullOrEmpty(screenLoc) ? new ScreenLocation(screenLoc) : new ScreenLocation(0, 0, 0, 0));
     }
 }

@@ -41,6 +41,7 @@ public sealed partial class AtomManager {
 
     private readonly Dictionary<EntityUid, DreamObjectMovable> _entityToAtom = new();
     private readonly Dictionary<DreamObjectDefinition, MutableAppearance> _definitionAppearanceCache = new();
+    private readonly Dictionary<DreamObjectDefinition, ImmutableAppearance> _definitionImmutableAppearanceCache = new();
     private readonly Dictionary<DreamObjectDefinition, AtomMouseEvents> _enabledMouseEvents = new();
 
     private ServerAppearanceSystem? AppearanceSystem {
@@ -106,9 +107,7 @@ public sealed partial class AtomManager {
     public EntityUid CreateMovableEntity(DreamObjectMovable movable) {
         var entity = _entityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace));
 
-        DMISpriteComponent sprite = _entityManager.AddComponent<DMISpriteComponent>(entity);
-        DMISpriteSystem?.SetSpriteAppearance(new(entity, sprite), GetAppearanceFromDefinition(movable.ObjectDefinition));
-
+        _entityManager.AddComponent<DMISpriteComponent>(entity);
         _entityToAtom.Add(entity, movable);
         return entity;
     }
@@ -487,7 +486,7 @@ public sealed partial class AtomManager {
         return atom switch {
             DreamObjectArea area => area.Appearance,
             DreamObjectTurf turf => turf.Appearance,
-            DreamObjectMovable movable => movable.SpriteComponent.Appearance!,
+            DreamObjectMovable movable => movable.Appearance!,
             DreamObjectImage image => image.IsMutableAppearance ? AppearanceSystem!.AddAppearance(image.MutableAppearance!, registerAppearance: false) : image.SpriteComponent!.Appearance!,
             _ => throw new Exception($"Cannot get appearance of {atom}")
         };
@@ -500,7 +499,7 @@ public sealed partial class AtomManager {
         appearance = atom switch {
             DreamObjectArea area => area.Appearance,
             DreamObjectTurf turf => turf.Appearance,
-            DreamObjectMovable { SpriteComponent.Appearance: { } movableAppearance } => movableAppearance,
+            DreamObjectMovable { Appearance: { } movableAppearance } => movableAppearance,
             DreamObjectImage image => image.IsMutableAppearance
                 ? AppearanceSystem!.AddAppearance(image.MutableAppearance!, registerAppearance: false)
                 : image.SpriteComponent?.Appearance,
@@ -531,18 +530,35 @@ public sealed partial class AtomManager {
         if (atom is DreamObjectTurf turf) {
             _dreamMapManager.SetTurfAppearance(turf, appearance);
         } else if (atom is DreamObjectMovable movable) {
-            DMISpriteSystem?.SetSpriteAppearance(new(movable.Entity, movable.SpriteComponent), appearance);
+            if (AppearanceSystem != null)
+                movable.SetAppearance(AppearanceSystem.AddAppearance(appearance));
         } else if (atom is DreamObjectArea area) {
             _dreamMapManager.SetAreaAppearance(area, appearance);
         }
     }
 
     public void SetMovableScreenLoc(DreamObjectMovable movable, ScreenLocation screenLocation) {
-        DMISpriteSystem?.SetSpriteScreenLocation(new(movable.Entity, movable.SpriteComponent), screenLocation);
+        DMISpriteSystem?.SetSpriteScreenLocation(new(movable.Entity, movable.SpriteComponent!), screenLocation);
     }
 
     public void SetSpriteAppearance(Entity<DMISpriteComponent> ent, MutableAppearance appearance) {
         DMISpriteSystem?.SetSpriteAppearance(ent, appearance);
+    }
+
+    public void SetSpriteAppearance(Entity<DMISpriteComponent> ent, ImmutableAppearance appearance, bool dirty) {
+        DMISpriteSystem?.SetSpriteAppearance(ent, appearance, dirty);
+    }
+
+    /// <summary>The shared appearance a new instance of this definition starts with, or null without an appearance system</summary>
+    public ImmutableAppearance? GetImmutableAppearanceFromDefinition(DreamObjectDefinition def) {
+        if (AppearanceSystem == null)
+            return null;
+        if (_definitionImmutableAppearanceCache.TryGetValue(def, out var cached))
+            return cached;
+
+        var appearance = AppearanceSystem.AddAppearance(GetAppearanceFromDefinition(def));
+        _definitionImmutableAppearanceCache.Add(def, appearance);
+        return appearance;
     }
 
     public void AnimateAppearance(DreamObject atom, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, Action<MutableAppearance> animate) {
@@ -552,6 +568,15 @@ public sealed partial class AtomManager {
         uint? turfId = null;
 
         if (atom is DreamObjectMovable movable) {
+            if (!movable.HasEntity) {
+                using var unseen = TryGetAppearance(atom, out var unseenAppearance)
+                    ? unseenAppearance.ToMutable()
+                    : MutableAppearance.GetCopy(GetAppearanceFromDefinition(atom.ObjectDefinition));
+                animate(unseen);
+                SetAtomAppearance(atom, unseen);
+                return;
+            }
+
             targetEntity = movable.Entity;
             targetComponent = movable.SpriteComponent;
             appearance = TryGetAppearance(atom, out ImmutableAppearance? movableAppearance)
@@ -579,8 +604,10 @@ public sealed partial class AtomManager {
 
         animate(appearance);
 
-        if(targetComponent is not null) {
+        if (atom is DreamObjectMovable animatedMovable && AppearanceSystem != null) {
             // Don't send the updated appearance to clients, they will animate it
+            animatedMovable.SetAppearance(AppearanceSystem.AddAppearance(appearance), dirty: false);
+        } else if(targetComponent is not null) {
             DMISpriteSystem?.SetSpriteAppearance(new(targetEntity, targetComponent), appearance, dirty: false);
         } else if (atom is DreamObjectTurf turf) {
             //TODO: turf appearances are just set to the end appearance, they do not get properly animated
