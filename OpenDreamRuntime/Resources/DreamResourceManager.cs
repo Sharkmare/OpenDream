@@ -281,7 +281,7 @@ public sealed partial class DreamResourceManager {
                 Directory.CreateDirectory(dir);
 
             if (sourceFile.ResourceData == null)
-                File.WriteAllText(string.Empty, destinationFilePath);
+                File.WriteAllBytes(destinationFilePath, []);
             else
                 File.WriteAllBytes(destinationFilePath, sourceFile.ResourceData);
         } catch (Exception) {

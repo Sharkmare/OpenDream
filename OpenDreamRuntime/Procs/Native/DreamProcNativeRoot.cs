@@ -386,7 +386,7 @@ internal static class DreamProcNativeRoot {
             srcFile = bundle.ResourceManager.LoadResource(srcPath);
         }
 
-        if (srcFile?.ResourceData == null) {
+        if (srcFile == null) {
             throw new DMException($"Bad src file {arg1}");
         }
 
@@ -395,7 +395,9 @@ internal static class DreamProcNativeRoot {
             throw new DMException($"Bad dst file {arg2}");
         }
 
-        return new DreamValue(bundle.ResourceManager.CopyFile(srcFile, dst) ? 1 : 0);
+        // A missing source still leaves an empty destination, but the copy reports failure
+        var sourceExists = srcFile.ResourceData != null;
+        return new DreamValue(bundle.ResourceManager.CopyFile(srcFile, dst) && sourceExists ? 1 : 0);
     }
 
     [DreamProc("fcopy_rsc")]
