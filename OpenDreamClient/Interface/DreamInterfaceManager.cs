@@ -526,7 +526,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     int restOfLineIndex = RestOfLineArgumentIndex(verbInfo);
                     for (int i = 0; i < argsRaw[1].Length; i++) {
                         if (args.Count == restOfLineIndex && currentArg.Length == 0 && !stringCapture) {
-                            currentArg.Append(argsRaw[1].AsSpan(i).TrimStart());
+                            currentArg.Append(argsRaw[1][i..].TrimStart());
                             break;
                         }
 
