@@ -14,9 +14,10 @@ public sealed partial class GameTests {
         var driver = await ClientDriver.Create(client);
         await WaitUntilSynced(client, server, () => driver.KnowsCommand("automation-echo"));
 
+        var echoesBefore = driver.CountOutputLines(AutomationOutput, "echo: typed");
         await driver.TypeCommand(AutomationInput, "automation-echo typed");
 
-        await WaitUntilSynced(client, server, () => driver.OutputLines(AutomationOutput).Contains("echo: typed"));
+        await WaitUntilSynced(client, server, () => driver.CountOutputLines(AutomationOutput, "echo: typed") > echoesBefore);
     }
 
     [Test]
@@ -25,12 +26,15 @@ public sealed partial class GameTests {
         var driver = await ClientDriver.Create(client);
         await WaitUntilSynced(client, server, () => driver.KnowsCommand("automation-key-down"));
 
+        var downsBefore = driver.CountOutputLines(AutomationOutput, "automation key down");
+        var upsBefore = driver.CountOutputLines(AutomationOutput, "automation key up");
+
         await driver.KeyDown(Keyboard.Key.F);
-        await WaitUntilSynced(client, server, () => driver.OutputLines(AutomationOutput).Contains("automation key down"));
-        Assert.That(driver.OutputLines(AutomationOutput), Does.Not.Contain("automation key up"), "the +UP macro waits for the release");
+        await WaitUntilSynced(client, server, () => driver.CountOutputLines(AutomationOutput, "automation key down") > downsBefore);
+        Assert.That(driver.CountOutputLines(AutomationOutput, "automation key up"), Is.EqualTo(upsBefore), "the +UP macro waits for the release");
 
         await driver.KeyUp(Keyboard.Key.F);
-        await WaitUntilSynced(client, server, () => driver.OutputLines(AutomationOutput).Contains("automation key up"));
+        await WaitUntilSynced(client, server, () => driver.CountOutputLines(AutomationOutput, "automation key up") > upsBefore);
     }
 
     [Test]

@@ -20,6 +20,9 @@ public abstract class OpenDreamCVars {
     /// <summary>
     /// Older versions of BYOND used Internet Explorer. Set this if you need to spoof the old user agent.
     /// </summary>
+    public static readonly CVarDef<bool> Automation =
+        CVarDef.Create("opendream.automation", false, CVar.CLIENTONLY);
+
     public static readonly CVarDef<bool> SpoofIEUserAgent =
         CVarDef.Create("opendream.spoof_ie_user_agent", false, CVar.CLIENTONLY);
 

@@ -70,6 +70,10 @@ public sealed class ClientDriver {
             .ToList();
     }
 
+    public int CountOutputLines(string outputControlId, string line) {
+        return OutputLines(outputControlId).Count(outputLine => outputLine == line);
+    }
+
     public List<string> VisibleWindowIds() {
         return _interfaceManager.Windows.Keys
             .Where(windowId => _interfaceManager.WinGet(windowId, "is-visible", forceSnowflake: true) == "true")

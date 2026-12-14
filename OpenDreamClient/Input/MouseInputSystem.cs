@@ -108,6 +108,13 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         RaiseNetworkEvent(new MouseMoveEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos)));
     }
 
+    public bool IsMouseMapDrawn() {
+        if (_dreamViewOverlay == null && !_overlayManager.TryGetOverlay(out _dreamViewOverlay))
+            return false;
+
+        return _dreamViewOverlay.MouseMap != null;
+    }
+
     public (ClientObjectReference Atom, Vector2i IconPosition, bool IsScreen)? GetAtomUnderMouse(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos) {
         _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
         if(_dreamViewOverlay.MouseMap == null)

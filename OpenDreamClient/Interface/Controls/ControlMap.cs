@@ -9,6 +9,7 @@ using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Input;
+using Robust.Shared.Map;
 
 namespace OpenDreamClient.Interface.Controls;
 
@@ -92,6 +93,35 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
                 e.Handle();
             }
         }
+    }
+
+    public bool IsMouseMapDrawn {
+        get {
+            _entitySystemManager.Resolve(ref _mouseInput);
+            return _mouseInput.IsMouseMapDrawn();
+        }
+    }
+
+    // Presses and releases at a viewport pixel the way the mouse would, through the same handler
+    public bool Click(BoundKeyFunction function, Vector2 relativePixelPosition) {
+        _entitySystemManager.Resolve(ref _mouseInput);
+        var pressed = _mouseInput.HandleViewportEvent(Viewport, CreateViewportEvent(function, BoundKeyState.Down, relativePixelPosition), ControlDescriptor);
+        _mouseInput.HandleViewportEvent(Viewport, CreateViewportEvent(function, BoundKeyState.Up, relativePixelPosition), ControlDescriptor);
+        return pressed;
+    }
+
+    public (ClientObjectReference Atom, Vector2i IconPosition, bool IsScreen)? AtomAt(Vector2 relativePixelPosition) {
+        _entitySystemManager.Resolve(ref _mouseInput);
+        return _mouseInput.GetAtomUnderMouse(Viewport, relativePixelPosition, ViewportPixelToScreen(relativePixelPosition));
+    }
+
+    private GUIBoundKeyEventArgs CreateViewportEvent(BoundKeyFunction function, BoundKeyState state, Vector2 relativePixelPosition) {
+        return new GUIBoundKeyEventArgs(function, state, ViewportPixelToScreen(relativePixelPosition), canFocus: true,
+            relativePixelPosition / Viewport.UIScale, relativePixelPosition);
+    }
+
+    private ScreenCoordinates ViewportPixelToScreen(Vector2 relativePixelPosition) {
+        return new ScreenCoordinates(Viewport.GlobalPixelPosition + relativePixelPosition, Viewport.Window?.Id ?? WindowId.Invalid);
     }
 
     private void OnViewportMouseMoveEvent(GUIMouseMoveEventArgs e) {
