@@ -122,6 +122,18 @@ public abstract class ContentIntegrationTest : RobustIntegrationTest {
         Assert.That(passed);
     }
 
+    // A client-only wait never lets the server send what the client is waiting for
+    protected static async Task WaitUntilSynced(ClientIntegrationInstance client, ServerIntegrationInstance server, Func<bool> condition, int maxTicks = 600) {
+        var ticksRun = 0;
+        await client.WaitIdleAsync();
+        while (!condition() && ticksRun < maxTicks) {
+            await RunTicksSync(client, server, 1);
+            ticksRun++;
+        }
+
+        Assert.That(condition(), $"still false after {maxTicks} synced ticks");
+    }
+
     /// <summary>
     ///     Runs <paramref name="ticks"/> ticks on both server and client while keeping their main loop in sync.
     /// </summary>

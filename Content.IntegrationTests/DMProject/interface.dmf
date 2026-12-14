@@ -1,3 +1,17 @@
+macro "automation"
+	elem
+		name = "F"
+		command = "automation-key-down"
+	elem
+		name = "F+UP"
+		command = "automation-key-up"
+
+window "automationpopup"
+	elem "automationpopup"
+		type = MAIN
+		size = 200x100
+		is-visible = false
+
 window "mapwindow"
 	elem "mapwindow"
 		type = MAIN
@@ -37,10 +51,16 @@ window "outputwindow"
 	elem "output"
 		type = OUTPUT
 		pos = 0,0
-		size = 640x480
+		size = 640x460
 		anchor1 = 0,0
 		anchor2 = 100,100
 		is-default = true
+	elem "input"
+		type = INPUT
+		pos = 0,460
+		size = 640x20
+		anchor1 = 0,100
+		anchor2 = 100,100
 
 window "statwindow"
 	elem "statwindow"
@@ -61,6 +81,7 @@ window "mainwindow"
 		type = MAIN
 		size = 640x440
 		is-default = true
+		macro = "automation"
 	elem "split"
 		type = CHILD
 		pos = 3,0
