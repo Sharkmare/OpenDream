@@ -21,6 +21,19 @@ public sealed partial class GameTests {
     }
 
     [Test]
+    public async Task LastTextArgumentTakesTheRestOfTheTypedLine() {
+        var (client, server) = await Pair;
+        var driver = await ClientDriver.Create(client);
+        await WaitUntilSynced(client, server, () => driver.KnowsCommand("automation-count"));
+
+        await driver.TypeCommand(AutomationInput, "automation-echo several typed words");
+        await driver.TypeCommand(AutomationInput, "automation-count 3 words  after a number");
+
+        await WaitUntilSynced(client, server, () => driver.OutputLines(AutomationOutput).Contains("echo: several typed words"));
+        await WaitUntilSynced(client, server, () => driver.OutputLines(AutomationOutput).Contains("count 3: words  after a number"));
+    }
+
+    [Test]
     public async Task MacroKeyRunsItsCommandOnPressAndRelease() {
         var (client, server) = await Pair;
         var driver = await ClientDriver.Create(client);

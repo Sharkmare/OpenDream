@@ -9,3 +9,7 @@
 /client/verb/automation_key_up()
 	set name = "automation-key-up"
 	src << "automation key up"
+
+/client/verb/automation_count(count as num, words as text)
+	set name = "automation-count"
+	src << "count [count]: [words]"

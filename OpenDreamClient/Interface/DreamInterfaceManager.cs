@@ -454,6 +454,19 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
     }
 
+    // A verb whose only text argument is its last one gives that argument the rest of the line
+    private static int RestOfLineArgumentIndex(VerbSystem.VerbInfo verbInfo) {
+        int lastIndex = verbInfo.Arguments.Length - 1;
+        if (lastIndex < 0 || !IsTextArgument(verbInfo.Arguments[lastIndex].Types))
+            return -1;
+
+        return verbInfo.Arguments.Count(argument => IsTextArgument(argument.Types)) == 1 ? lastIndex : -1;
+    }
+
+    private static bool IsTextArgument(DreamValueType types) {
+        return types is DreamValueType.Text or DreamValueType.Message or DreamValueType.CommandText;
+    }
+
     public void RunCommand(string fullCommand, bool repeating = false) {
         switch (fullCommand) {
             case not null when fullCommand.StartsWith(".quit"):
@@ -510,7 +523,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     List<string> args = new List<string>();
                     StringBuilder currentArg = new();
                     bool stringCapture = false;
+                    int restOfLineIndex = RestOfLineArgumentIndex(verbInfo);
                     for (int i = 0; i < argsRaw[1].Length; i++) {
+                        if (args.Count == restOfLineIndex && currentArg.Length == 0 && !stringCapture) {
+                            currentArg.Append(argsRaw[1].AsSpan(i).TrimStart());
+                            break;
+                        }
+
                         if (argsRaw[1][i] == '"') {
                             currentArg.Append('"');
                             if (stringCapture) {
