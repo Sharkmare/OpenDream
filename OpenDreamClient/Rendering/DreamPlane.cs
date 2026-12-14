@@ -50,15 +50,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
                 return;
 
-            foreach (var sprite in Sprites) {
-                var positionOffset = -worldAABB.BottomLeft;
-
-                if (sprite.HasRenderSource && overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture)) {
-                    sprite.TextureOverride = renderSourceTexture.Texture;
-                }
-
-                overlay.DrawIcon(handle, mainRenderTarget.Size, sprite, positionOffset);
-            }
+            DrawSprites(overlay, handle, mainRenderTarget.Size, worldAABB);
         }, new Color());
 
         if (_temporaryRenderTarget != null) {
@@ -77,6 +69,22 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(_temporaryRenderTarget.Size, Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero));
                 handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size), Master.ColorToApply);
             }, new Color());
+        }
+    }
+
+    // Draws the plane's icons onto the current render target, blending each with what is already there
+    public void DrawSprites(DreamViewOverlay overlay, DrawingHandleWorld handle, Vector2i renderTargetSize, Box2 worldAABB) {
+        if (!Enabled)
+            return;
+
+        foreach (var sprite in Sprites) {
+            var positionOffset = -worldAABB.BottomLeft;
+
+            if (sprite.HasRenderSource && overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture)) {
+                sprite.TextureOverride = renderSourceTexture.Texture;
+            }
+
+            overlay.DrawIcon(handle, renderTargetSize, sprite, positionOffset);
         }
     }
 

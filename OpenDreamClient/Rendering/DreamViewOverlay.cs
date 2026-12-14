@@ -658,20 +658,20 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 foreach (int planeIndex in Planes.Keys.Order()) {
                     var plane = Planes[planeIndex];
 
+                    // BYOND draws a plane with no plane master onto the planes below, so its blend modes act on them
+                    if (plane.Master == null) {
+                        plane.DrawSprites(this, handle, _baseRenderTarget!.Size, worldAABB);
+                        continue;
+                    }
+
                     plane.Draw(this, handle, worldAABB);
 
-                    if (plane.Master != null) {
-                        // Don't draw this to the base render target if it has a RenderTarget starting with '*'
-                        if (plane.Master.RenderTarget?.StartsWith('*') is true)
-                            continue;
+                    // Don't draw this to the base render target if it has a RenderTarget starting with '*'
+                    if (plane.Master.RenderTarget?.StartsWith('*') is true)
+                        continue;
 
-                        plane.Master.TextureOverride = plane.RenderTarget.Texture;
-                        DrawIcon(handle, _baseRenderTarget!.Size, plane.Master, Vector2.Zero);
-                    } else {
-                        handle.UseShader(null);
-                        handle.SetTransform(CreateRenderTargetFlipMatrix(_baseRenderTarget!.Size, Vector2.Zero));
-                        handle.DrawTextureRect(plane.RenderTarget.Texture, Box2.FromTwoPoints(Vector2.Zero, _baseRenderTarget.Size));
-                    }
+                    plane.Master.TextureOverride = plane.RenderTarget.Texture;
+                    DrawIcon(handle, _baseRenderTarget!.Size, plane.Master, Vector2.Zero);
                 }
             }, new Color());
         }
