@@ -277,6 +277,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     }
 
     private void OnAllVerbsEvent(AllVerbsEvent e) {
+        _verbs.Clear();
         _verbs.EnsureCapacity(e.Verbs.Count);
 
         for (int i = 0; i < e.Verbs.Count; i++) {
@@ -289,7 +290,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     }
 
     private void OnRegisterVerbEvent(RegisterVerbEvent e) {
-        _verbs.Add(e.VerbId, e.VerbInfo);
+        _verbs[e.VerbId] = e.VerbInfo;
     }
 
     private void OnUpdateClientVerbsEvent(UpdateClientVerbsEvent e) {
