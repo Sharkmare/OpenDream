@@ -3,7 +3,6 @@ using System.Threading.Tasks;
 using OpenDreamClient;
 using OpenDreamShared;
 using NUnit.Framework;
-using OpenDreamClient.Interface;
 using OpenDreamRuntime;
 using Robust.Client;
 using Robust.Server;
@@ -37,7 +36,6 @@ public abstract class ContentIntegrationTest : RobustIntegrationTest {
         options.BeforeStart += () => {
             IoCManager.Resolve<IModLoader>().SetModuleBaseCallbacks(new ClientModuleTestingCallbacks {
                 ClientBeforeIoC = () => {
-                    IoCManager.Register<IDreamInterfaceManager, DummyDreamInterfaceManager>(true);
                     if (options is ClientContentIntegrationOption contentOptions) {
                         contentOptions.ContentBeforeIoC?.Invoke();
                     }
